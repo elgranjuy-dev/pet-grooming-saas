@@ -2,8 +2,8 @@
  * ApiClient.js
  * Cliente HTTP POO desacoplado con URL base configurable:
  * - Si se define window.API_BASE_URL, la utiliza.
- * - Si se sirve desde el mismo servidor unificado (puerto 8000 o proxy HTTPS), usa `${window.location.origin}/api`.
- * - Si se abre desde servidor estático en puerto 3000 o file://, usa 'http://localhost:8000/api'.
+ * - Si se sirve desde el mismo servidor unificado (puerto 8001 o proxy HTTPS), usa `${window.location.origin}/api`.
+ * - Si se abre desde servidor estático en puerto 3000 o file://, usa 'http://localhost:8001/api'.
  */
 export class ApiClient {
   constructor(sessionManager = null) {
