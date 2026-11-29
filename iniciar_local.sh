@@ -3,9 +3,8 @@ set -e
 
 cd "$(dirname "$0")"
 
-# Detener instancias previas si existen (usando [c]haracter class para no coincidir con el propio shell)
-pkill -f "[u]vicorn backend.main:app" 2>/dev/null || true
-pkill -f "[h]ttp.server 3000" 2>/dev/null || true
+# Detener solo la instancia previa en el puerto 8001 (sin tocar otros proyectos en el puerto 8000)
+pkill -f "[u]vicorn backend.main:app.*--port 8001" 2>/dev/null || true
 
 nohup backend/venv/bin/uvicorn backend.main:app --host 0.0.0.0 --port 8001 > backend.log 2>&1 &
 BACKEND_PID=$!

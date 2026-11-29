@@ -15,7 +15,7 @@ export class ApiClient {
 
     const defaultBaseUrl = isUnifiedHttp
       ? `${window.location.origin}/api`
-      : 'http://localhost:8000/api';
+      : 'http://localhost:8001/api';
 
     this.baseUrl = (window.API_BASE_URL || defaultBaseUrl).replace(/\/+$/, '');
     this.sessionManager = sessionManager;
