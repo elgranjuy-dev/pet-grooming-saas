@@ -251,8 +251,8 @@ def obtener_dashboard_superadmin(
 
     organizaciones_enriquecidas = []
     mrr_total = 0
-    mrr_por_plan: Dict[str, int] = {"Básico": 0, "Pro": 0, "Enterprise": 0}
-    tenants_por_plan: Dict[str, int] = {"Básico": 0, "Pro": 0, "Enterprise": 0}
+    mrr_por_plan: Dict[str, int] = {"Freemium": 0, "Básico": 0, "Pro": 0, "Enterprise": 0}
+    tenants_por_plan: Dict[str, int] = {"Freemium": 0, "Básico": 0, "Pro": 0, "Enterprise": 0}
 
     activas_count = 0
     suspendidas_count = 0
