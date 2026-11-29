@@ -1,7 +1,9 @@
 import hashlib
+import hmac
 import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
 from supabase import Client
 from backend.core.database import get_db
 from backend.core.security import SecurityManager
@@ -10,6 +12,12 @@ from backend.schemas.operativo import PinLoginRequest
 from backend.services.perfiles_permisos import CATALOGO_PERMISOS, PerfilesPermisosService
 
 router = APIRouter(prefix="/api", tags=["Autenticación y Contexto"])
+
+
+class SaasLoginRequest(BaseModel):
+    email: str
+    password: str
+
 
 # Hashes aceptados equivalentes para compatibilidad con el script SQL manual
 _LEGACY_SQL_HASHES = {
@@ -203,18 +211,22 @@ def _construir_sesion_completa(
     usuario_seguro = {k: v for k, v in usuario.items() if k != "pin"}
     org_clean = {k: v for k, v in org.items() if k != "password_hash"}
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org["id"])
+    plan_nombre = org.get("plan_nombre") or org.get("plan") or "Pro"
+    jwt_token = SecurityManager.generar_jwt_organizacion(str(org["id"]), str(plan_nombre))
 
     return {
         "autenticado": True,
         "ok": True,
+        "token": jwt_token,
         "organizacion": {
             **org_clean,
+            "plan_nombre": plan_nombre,
             "subdominio": _slugify(org.get("nombre", "")),
             "sucursales": sucs,
         },
         "organizacion_id": org["id"],
         "organizacion_nombre": org["nombre"],
-        "plan": org.get("plan", "Pro"),
+        "plan": plan_nombre,
         "sucursal": sucursal,
         "sucursal_id": sucursal["id"],
         "sucursal_nombre": sucursal["nombre"],
@@ -224,6 +236,85 @@ def _construir_sesion_completa(
         "perfiles": perfiles,
         "catalogo_permisos": CATALOGO_PERMISOS,
         "mensaje": f"Bienvenido(a), {usuario['nombre']} ({usuario['rol']})",
+    }
+
+
+@router.post("/saas/login")
+def login_saas_corporativo(
+    payload: SaasLoginRequest,
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Autenticación corporativa SaaS (furgo.mx):
+    - Busca la organización por `email_propietario == email.strip().lower()`.
+    - Valida `password_hash` con `SecurityManager.hash_password(password)` (HTTP 401 si falla).
+    - Valida que `estado_suscripcion` (o `estado`) no sea `'suspendida'` (HTTP 403 si está suspendida).
+    - Consulta las sucursales activas (`activa == True`) y devuelve el JWT HS256 junto con la organización y sucursales.
+    """
+    email_normalizado = (payload.email or "").strip().lower()
+    if not email_normalizado or not payload.password:
+        raise HTTPException(
+            status_code=401,
+            detail="Credenciales corporativas inválidas.",
+        )
+
+    org_res = (
+        db.table("organizaciones")
+        .select("*")
+        .eq("email_propietario", email_normalizado)
+        .limit(1)
+        .execute()
+    )
+    if not org_res.data:
+        raise HTTPException(
+            status_code=401,
+            detail="Credenciales corporativas inválidas.",
+        )
+
+    org = org_res.data[0]
+    password_hash_esperado = SecurityManager.hash_password(payload.password)
+    password_hash_almacenado = str(org.get("password_hash") or "").strip()
+
+    if not password_hash_almacenado or not hmac.compare_digest(
+        password_hash_almacenado, password_hash_esperado
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Credenciales corporativas inválidas.",
+        )
+
+    estado_suscripcion = str(
+        org.get("estado_suscripcion") or org.get("estado") or "activa"
+    ).strip().lower()
+    if estado_suscripcion == "suspendida":
+        raise HTTPException(
+            status_code=403,
+            detail=f"La suscripción de '{org.get('nombre', 'esta organización')}' está suspendida. Contacta al soporte de furgo.mx.",
+        )
+
+    sucs_res = (
+        db.table("sucursales")
+        .select("*")
+        .eq("organizacion_id", org["id"])
+        .eq("activa", True)
+        .order("nombre")
+        .execute()
+    )
+    sucursales = sucs_res.data or []
+
+    plan_nombre = org.get("plan_nombre") or org.get("plan") or "Pro"
+    jwt_token = SecurityManager.generar_jwt_organizacion(
+        str(org["id"]), str(plan_nombre)
+    )
+
+    return {
+        "token": jwt_token,
+        "organizacion": {
+            "id": org["id"],
+            "nombre": org["nombre"],
+            "plan_nombre": plan_nombre,
+        },
+        "sucursales": sucursales,
     }
 
 

@@ -5,8 +5,8 @@
  * el flujo de login por subdominio (Usuario + Contraseña), vistas dinámicas por rol,
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
-import { ApiClient } from './core/ApiClient.js?v=0.9.5';
-import { SessionManager } from './core/SessionManager.js?v=0.9.5';
+import { ApiClient } from './core/ApiClient.js?v=0.9.6';
+import { SessionManager } from './core/SessionManager.js?v=0.9.6';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { DashboardView } from './views/DashboardView.js?v=0.9.5';
 import { AgendaView } from './views/AgendaView.js?v=0.9.5';
@@ -89,6 +89,7 @@ export class App {
   }
 
   async mostrarPantallaLogin() {
+    document.title = 'furgo.mx — Panel Operativo Multi-Sucursal';
     document.getElementById('impersonate-banner')?.classList.add('hidden');
     document.getElementById('login-screen')?.classList.remove('hidden');
     document.getElementById('app-shell')?.classList.add('hidden');
@@ -99,7 +100,7 @@ export class App {
       if (tenant) {
         const nombreEl = document.getElementById('login-tenant-nombre');
         const subEl = document.getElementById('login-tenant-subdominio');
-        if (nombreEl) nombreEl.textContent = tenant.nombre;
+        if (nombreEl) nombreEl.textContent = tenant.nombre || 'furgo.mx';
         if (subEl) {
           subEl.textContent = `Acceso al sistema · ${tenant.subdominio || 'portal'}.furgo.mx`;
         }
@@ -138,6 +139,10 @@ export class App {
   mostrarPanelOperativo() {
     const s = this.session.getSession();
     if (!s) return;
+
+    document.title = s.organizacion_nombre
+      ? `${s.organizacion_nombre} — furgo.mx`
+      : 'furgo.mx — Panel Operativo Multi-Sucursal';
 
     document.getElementById('login-screen')?.classList.add('hidden');
     document.getElementById('app-shell')?.classList.remove('hidden');

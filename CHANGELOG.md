@@ -2,16 +2,20 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
-## [v0.4.0] - 2026-11-16 - Consola Maestra Super Admin SaaS y Onboarding 1-Click (Fase 2)
+## [v0.4.0] - 2026-11-29 - Autenticación Corporativa JWT `/api/saas/login`, Consola Super Admin SaaS y Rebranding a `furgo.mx`
 
 ### Added
+- `backend/requirements.txt`: Dependencia `PyJWT==2.9.0` instalada en `backend/venv` y soporte de `JWT_SECRET_KEY` en `backend/.env`.
+- `backend/core/security.py`: Métodos estáticos en `SecurityManager` para hashing SHA-256 (`hash_password`), emisión de JWT HS256 con expiración de 24 horas (`generar_jwt_organizacion`) y verificación de firma/expiración (`verificar_jwt_organizacion`).
+- `backend/routers/auth.py`: Esquema Pydantic `SaasLoginRequest(email, password)` y endpoint `POST /api/saas/login` que valida `email_propietario`, `password_hash` (HTTP 401), estado de suscripción (`estado_suscripcion` / `estado`, HTTP 403 si está `'suspendida'`), consulta las sucursales activas (`activa == True`) y devuelve `{ token, organizacion: { id, nombre, plan_nombre }, sucursales }`.
 - `backend/schemas/superadmin.py`: Esquemas Pydantic para login maestro, alta integral de cliente SaaS (`TenantOnboardingCreate`), edición de suscripción/cuotas (`TenantUpdate`) y alta de sucursales adicionales (`SucursalTenantCreate`).
 - `backend/routers/superadmin.py`: Endpoints `/api/superadmin/login`, `/api/superadmin/dashboard` (métricas MRR/ARR, clientes activos/suspendidos, consumo de cuotas y bitácora global), `/api/superadmin/organizaciones` (Onboarding 1-Click que aprovisiona Organización, Sucursal Matriz, usuario Dueño con PIN, configuración de agenda, plantilla semanal de 7 días y catálogo base de servicios), `/api/superadmin/organizaciones/{org_id}`, `/api/superadmin/organizaciones/{org_id}/toggle-estado` (Kill-Switch) y `/api/superadmin/organizaciones/{org_id}/sucursales`.
 - `frontend/superadmin.html` y `frontend/js/SuperAdminApp.js`: Consola Maestra del Dueño del SaaS responsiva (`100vh`) con tablero financiero MRR/ARR, wizard de Onboarding 1-Click con Kit de Bienvenida copiable, gestión de planes/cuotas/sucursales, Kill-Switch en tiempo real y auditoría global.
 
 ### Changed
-- `backend/routers/auth.py`: Validación de estado de suscripción (`Activa` vs `Suspendida`) durante el inicio de turno con PIN (Kill-Switch SaaS).
-- `frontend/index.html`: Enlace rápido hacia la Consola Dueño del SaaS (`./superadmin.html`) y diseño responsivo ajustado a `100vh`.
+- `backend/routers/auth.py`: Validación de estado de suscripción (`Activa` vs `Suspendida`) durante el inicio de turno con PIN (Kill-Switch SaaS) y emisión de JWT corporativo.
+- `frontend/js/core/SessionManager.js` y `frontend/js/core/ApiClient.js`: Integración de `POST /api/saas/login` (`iniciarSesionSaas`), almacenamiento de `saas_token` JWT en `sessionStorage` e inyección automática del encabezado `Authorization: Bearer <token>` en peticiones subsecuentes.
+- `frontend/index.html`, `frontend/js/App.js` y `frontend/css/styles.css`: Rebranding corporativo a `furgo.mx` en `<title>`, encabezado de login corporativo y pie de página/marca de plataforma, conservando la visualización dinámica del nombre de cada estética suscriptora al iniciar sesión y enlace rápido hacia la Consola Super Admin (`./superadmin.html`).
 
 ## [v0.3.1] - 2026-11-15 - Unificación de Servidor Local en Puerto 8000
 

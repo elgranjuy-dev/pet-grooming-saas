@@ -31,19 +31,20 @@
         <div class="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur flex items-center justify-center mx-auto mb-2.5 text-xl">
           <i class="fa-solid fa-paw"></i>
         </div>
+        <p class="text-[10px] font-bold uppercase tracking-widest text-blue-200 mb-0.5">furgo.mx · Acceso Corporativo SaaS</p>
         <h1 id="login-tenant-nombre" class="text-lg font-extrabold tracking-tight">furgo.mx</h1>
-        <p id="login-tenant-subdominio" class="text-xs text-blue-100 mt-0.5">Ingresa tu usuario y contraseña para iniciar sesión</p>
+        <p id="login-tenant-subdominio" class="text-xs text-blue-100 mt-0.5">Ingresa tu correo corporativo o usuario y contraseña</p>
       </div>
 
       <form id="form-login-tenant" class="p-6 space-y-4">
         <div>
           <label for="login-usuario-input" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-            Usuario
+            Correo Corporativo o Usuario
           </label>
           <div class="relative">
             <i class="fa-solid fa-user text-slate-400 text-xs absolute left-3.5 top-3.5"></i>
             <input id="login-usuario-input" type="text" required autocomplete="username"
-              placeholder="Tu nombre de usuario o correo"
+              placeholder="correo@tuestetica.mx o usuario"
               class="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
           </div>
         </div>
@@ -65,6 +66,11 @@
           <span>Iniciar Sesión</span>
         </button>
       </form>
+
+      <footer class="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+        <span class="font-semibold text-slate-600">Plataforma <strong class="text-blue-700">furgo.mx</strong></span>
+        <a href="./superadmin.html" class="text-slate-400 hover:text-blue-600 transition font-medium">Super Admin</a>
+      </footer>
     </div>
   </section>
 
@@ -216,6 +222,12 @@
           <i class="fa-solid fa-right-from-bracket"></i>
           <span class="sidebar-label">Check-Out / Corte</span>
         </button>
+
+        <div class="sidebar-brand-footer pt-1.5 border-t border-slate-800/80 text-center">
+          <p class="text-[10px] text-slate-500 font-medium truncate">
+            <span class="sidebar-label">Powered by </span><strong class="text-slate-300">furgo.mx</strong>
+          </p>
+        </div>
       </div>
     </aside>
 
@@ -1880,6 +1892,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.5"></script>
+  <script type="module" src="./js/App.js?v=0.9.6"></script>
 </body>
 </html>

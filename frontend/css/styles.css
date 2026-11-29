@@ -151,7 +151,8 @@ body {
   margin-top: 0 !important;
 }
 
-#app-shell.menu-top .sidebar-hora-row {
+#app-shell.menu-top .sidebar-hora-row,
+#app-shell.menu-top .sidebar-brand-footer {
   display: none !important;
 }
 

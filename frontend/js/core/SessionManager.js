@@ -7,6 +7,8 @@
  */
 export class SessionManager {
   static STORAGE_KEY = 'furgo_session_v1';
+  static SAAS_TOKEN_KEY = 'saas_token';
+  static SAAS_ORG_KEY = 'furgo_saas_org_v1';
   static PERFILES_STORAGE_KEY = 'furgo_perfiles_permisos_v2';
 
   static DEFAULT_PERFILES = [
@@ -280,10 +282,58 @@ export class SessionManager {
 
   saveSession(sessionData) {
     sessionStorage.setItem(SessionManager.STORAGE_KEY, JSON.stringify(sessionData));
+    if (sessionData && sessionData.saas_token) {
+      this.setSaasToken(sessionData.saas_token);
+    }
+  }
+
+  getSaasToken() {
+    try {
+      const token = sessionStorage.getItem(SessionManager.SAAS_TOKEN_KEY);
+      if (token) return token;
+    } catch (_) {}
+    const s = this.getSession();
+    return (s && s.saas_token) || null;
+  }
+
+  setSaasToken(token) {
+    try {
+      if (token) {
+        sessionStorage.setItem(SessionManager.SAAS_TOKEN_KEY, String(token));
+      } else {
+        sessionStorage.removeItem(SessionManager.SAAS_TOKEN_KEY);
+      }
+    } catch (_) {}
+  }
+
+  clearSaasToken() {
+    try {
+      sessionStorage.removeItem(SessionManager.SAAS_TOKEN_KEY);
+      sessionStorage.removeItem(SessionManager.SAAS_ORG_KEY);
+    } catch (_) {}
+  }
+
+  getSaasOrg() {
+    try {
+      const raw = sessionStorage.getItem(SessionManager.SAAS_ORG_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  saveSaasOrg(organizacion, sucursales = []) {
+    try {
+      sessionStorage.setItem(
+        SessionManager.SAAS_ORG_KEY,
+        JSON.stringify({ organizacion, sucursales })
+      );
+    } catch (_) {}
   }
 
   clearSession() {
     sessionStorage.removeItem(SessionManager.STORAGE_KEY);
+    this.clearSaasToken();
   }
 
   getPerfiles() {
@@ -509,27 +559,84 @@ export class SessionManager {
     return data;
   }
 
+  async iniciarSesionSaas({ email, password }) {
+    const emailLimpio = String(email || '').trim().toLowerCase();
+    const res = await this.api.post('/saas/login', {
+      email: emailLimpio,
+      password: String(password || ''),
+    });
+
+    const token = res.token || '';
+    if (token) {
+      this.setSaasToken(token);
+    }
+
+    const organizacion = res.organizacion || {};
+    const sucursales = Array.isArray(res.sucursales) ? res.sucursales : [];
+    this.tenantDetectado = {
+      ...organizacion,
+      sucursales,
+    };
+    this.sucursales = sucursales;
+    this.saveSaasOrg(organizacion, sucursales);
+
+    return {
+      token,
+      saas_token: token,
+      organizacion,
+      sucursales,
+    };
+  }
+
   async iniciarSesionTenant({ usuario, password }) {
     const subdominio = this.detectarSubdominio();
+    let saasToken = this.getSaasToken() || '';
+    let saasOrg = null;
+
+    // Si el identificador es correo corporativo, autenticar primero vía POST /api/saas/login para emitir JWT
+    if (String(usuario || '').includes('@')) {
+      try {
+        const saasRes = await this.iniciarSesionSaas({
+          email: usuario,
+          password,
+        });
+        saasToken = saasRes.saas_token || saasToken;
+        saasOrg = saasRes.organizacion || null;
+      } catch (err) {
+        const msg = String(err?.message || '').toLowerCase();
+        if (msg.includes('suspendida') || msg.includes('403')) {
+          throw err;
+        }
+        // Si no corresponde a email_propietario, continuar al flujo unificado de colaboradores
+      }
+    }
+
     const res = await this.api.post('/auth/login-tenant', {
       usuario,
       password,
       subdominio: subdominio || undefined,
+      organizacion_id: saasOrg?.id || undefined,
     });
 
-    const org = res.organizacion || {};
+    const org = res.organizacion || saasOrg || {};
     const suc = res.sucursal || {};
     const usr = res.usuario || {};
     const asistencia = res.asistencia || {};
+    const finalToken = saasToken || res.token || '';
+
+    if (finalToken) {
+      this.setSaasToken(finalToken);
+    }
 
     if (Array.isArray(res.perfiles) && res.perfiles.length) {
       this.setPerfiles(res.perfiles);
     }
 
     const sessionPayload = {
+      saas_token: finalToken || null,
       organizacion_id: res.organizacion_id || org.id,
       organizacion_nombre: res.organizacion_nombre || org.nombre || 'Organización',
-      organizacion_plan: res.plan || org.plan || 'Pro',
+      organizacion_plan: res.plan || org.plan_nombre || org.plan || 'Pro',
       sucursal_id: res.sucursal_id || suc.id,
       sucursal_nombre: res.sucursal_nombre || suc.nombre || 'Sucursal Matriz',
       usuario_id: usr.id,

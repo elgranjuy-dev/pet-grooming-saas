@@ -58,6 +58,18 @@ export class ApiClient {
     return url.toString();
   }
 
+  getAuthToken() {
+    if (this.sessionManager && typeof this.sessionManager.getSaasToken === 'function') {
+      const token = this.sessionManager.getSaasToken();
+      if (token) return token;
+    }
+    try {
+      return sessionStorage.getItem('saas_token') || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
   buildHeaders(customHeaders = {}) {
     const ctx = this.getContext();
     const headers = {
@@ -66,6 +78,10 @@ export class ApiClient {
       ...customHeaders,
     };
 
+    const saasToken = this.getAuthToken();
+    if (saasToken && !headers.Authorization && !headers.authorization) {
+      headers['Authorization'] = `Bearer ${saasToken}`;
+    }
     if (ctx.organizacion_id) {
       headers['X-Organizacion-Id'] = ctx.organizacion_id;
     }

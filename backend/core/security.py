@@ -1,13 +1,76 @@
 import hashlib
+import os
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+
+import jwt
+from dotenv import load_dotenv
+
+# Cargar variables de entorno desde backend/.env
+_ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=_ENV_PATH)
 
 
 class SecurityManager:
-    """Utilidades de seguridad, generación de hashes de lealtad, normalización de roles y auditoría."""
+    """Utilidades de seguridad, hashing SHA-256, JWT HS256, hashes de lealtad, normalización de roles y auditoría."""
 
     RECEPCIONISTA_PREFIX = "REC::"
     CUSTOM_ROL_PREFIX = "ROL::"
     ROLES_DB_NATIVOS = {"Dueño", "Administrador", "Cajero", "Estilista"}
+    JWT_ALGORITHM = "HS256"
+    JWT_EXPIRATION_HOURS = 24
+
+    @staticmethod
+    def _get_jwt_secret() -> str:
+        """Obtiene JWT_SECRET_KEY desde backend/.env o variables de entorno."""
+        secret = os.getenv("JWT_SECRET_KEY", "").strip()
+        if not secret:
+            load_dotenv(dotenv_path=_ENV_PATH, override=False)
+            secret = os.getenv("JWT_SECRET_KEY", "").strip()
+        if not secret:
+            raise RuntimeError(
+                "Falta la variable de entorno JWT_SECRET_KEY en backend/.env"
+            )
+        return secret
+
+    @staticmethod
+    def hash_password(password: str) -> str:
+        """Genera el hash SHA-256 hexadecimal de una contraseña."""
+        return hashlib.sha256((password or "").encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def generar_jwt_organizacion(org_id: str, plan_nombre: str) -> str:
+        """Genera un token JWT (HS256, expiración 24 horas) para la organización autenticada."""
+        ahora = datetime.now(timezone.utc)
+        payload = {
+            "sub": str(org_id),
+            "org_id": str(org_id),
+            "organizacion_id": str(org_id),
+            "plan_nombre": str(plan_nombre or "Pro"),
+            "iat": ahora,
+            "exp": ahora + timedelta(hours=SecurityManager.JWT_EXPIRATION_HOURS),
+        }
+        token = jwt.encode(
+            payload,
+            SecurityManager._get_jwt_secret(),
+            algorithm=SecurityManager.JWT_ALGORITHM,
+        )
+        return token if isinstance(token, str) else token.decode("utf-8")
+
+    @staticmethod
+    def verificar_jwt_organizacion(token: str) -> Dict[str, Any]:
+        """Verifica la firma HS256 y expiración de un JWT de organización y devuelve su payload."""
+        token_limpio = (token or "").strip()
+        if token_limpio.lower().startswith("bearer "):
+            token_limpio = token_limpio[7:].strip()
+        if not token_limpio:
+            raise jwt.InvalidTokenError("Token JWT ausente o vacío.")
+        return jwt.decode(
+            token_limpio,
+            SecurityManager._get_jwt_secret(),
+            algorithms=[SecurityManager.JWT_ALGORITHM],
+        )
 
     @staticmethod
     def _limpiar_pin_codificado(raw_pin: str) -> Tuple[Optional[str], str]:
