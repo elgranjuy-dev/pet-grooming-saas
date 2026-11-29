@@ -13,29 +13,19 @@ from backend.schemas.superadmin import (
     TenantOnboardingCreate,
     TenantUpdate,
 )
+from backend.services.cuotas import PLANES_CUOTAS, QuotaService
 
 router = APIRouter(prefix="/api/superadmin", tags=["Super Admin furgo.mx"])
 
-# Tarifas mensuales de referencia por plan (MXN) y cuotas predeterminadas
+# Tarifas mensuales de referencia por plan (MXN) y cuotas predeterminadas (sincronizadas con motor de cuotas)
 PLANES_CONFIG: Dict[str, Dict[str, int]] = {
-    "Básico": {
-        "precio_mensual": 499,
-        "max_sucursales": 1,
-        "max_usuarios": 5,
-        "max_clientes": 500,
-    },
-    "Pro": {
-        "precio_mensual": 999,
-        "max_sucursales": 5,
-        "max_usuarios": 25,
-        "max_clientes": 5000,
-    },
-    "Enterprise": {
-        "precio_mensual": 2499,
-        "max_sucursales": 20,
-        "max_usuarios": 100,
-        "max_clientes": 50000,
-    },
+    nombre: {
+        "precio_mensual": int(cfg["precio_mensual"]),
+        "max_sucursales": int(cfg["max_sucursales"]),
+        "max_usuarios": int(cfg["max_usuarios"]),
+        "max_clientes": int(cfg["max_clientes"]),
+    }
+    for nombre, cfg in PLANES_CUOTAS.items()
 }
 
 DIAS_SEMANA_DEFAULT = [
@@ -569,20 +559,14 @@ def agregar_sucursal_a_tenant(
         raise HTTPException(status_code=404, detail="Organización no encontrada.")
     org = org_res.data[0]
 
-    sucs_existentes = (
-        db.table("sucursales")
-        .select("id")
-        .eq("organizacion_id", org_id)
-        .execute()
-        .data
-        or []
+    # Validar cuota de sucursales mediante el motor de cuotas (HTTP 403 estructurado QUOTA_EXCEEDED)
+    QuotaService.validar_cuota(
+        db=db,
+        org_id=org_id,
+        recurso="sucursales",
+        usuario_actual="SuperAdmin SaaS",
+        rol_actual="SuperAdmin",
     )
-    max_sucs = int(org.get("max_sucursales") or 1)
-    if len(sucs_existentes) >= max_sucs:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Límite alcanzado: El plan {org.get('plan')} de '{org['nombre']}' permite máximo {max_sucs} sucursal(es). Actualiza su plan para agregar más.",
-        )
 
     suc_res = (
         db.table("sucursales")

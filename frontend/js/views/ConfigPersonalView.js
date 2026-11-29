@@ -242,6 +242,23 @@ export class ConfigPersonalView {
       });
     }
 
+    const formSucursal = document.getElementById('form-crear-sucursal');
+    if (formSucursal) {
+      formSucursal.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.crearSucursal();
+      });
+    }
+
+    const btnVerCuotas = document.getElementById('btn-cfg-ver-cuotas');
+    if (btnVerCuotas) {
+      btnVerCuotas.addEventListener('click', () => {
+        if (window.furgoApp?.upgradeModal) {
+          window.furgoApp.upgradeModal.openResumenCuotas();
+        }
+      });
+    }
+
     const formEditPersonal = document.getElementById('form-editar-personal');
     if (formEditPersonal) {
       formEditPersonal.addEventListener('submit', (e) => {
@@ -593,10 +610,69 @@ export class ConfigPersonalView {
       this.renderMatrizPerfilesPorModulo();
       this.renderSelectoresDePerfiles();
       this.renderPersonal(this.personalActual);
+      this.renderSucursalesOrg(this.sucursalesOrg);
       this.renderBitacora(data.bitacora || []);
+      await this.cargarResumenCuotas();
     } catch (err) {
       this.notify(`Error al cargar personal y matriz de perfiles: ${err.message}`, 'error');
     }
+  }
+
+  async cargarResumenCuotas() {
+    try {
+      const resumen = await this.api.get('/cuotas');
+      const cuotas = resumen?.cuotas || {};
+      const badgeUsr = document.getElementById('cfg-cuota-usuarios-badge');
+      const badgeSuc = document.getElementById('cfg-cuota-sucursales-badge');
+      const planLabel = document.getElementById('sidebar-plan-nombre');
+
+      if (planLabel && resumen?.plan_actual) {
+        planLabel.textContent = `Plan ${resumen.plan_actual}`;
+      }
+
+      if (badgeUsr && cuotas.usuarios) {
+        const u = cuotas.usuarios;
+        badgeUsr.textContent = `Cuota: ${u.usados}/${u.limite} colaboradores`;
+        badgeUsr.className = u.excedido
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200'
+          : 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200';
+      }
+
+      if (badgeSuc && cuotas.sucursales) {
+        const s = cuotas.sucursales;
+        badgeSuc.textContent = `Cuota: ${s.usados}/${s.limite} sucursales`;
+        badgeSuc.className = s.excedido
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200'
+          : 'px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200';
+      }
+    } catch (_) {}
+  }
+
+  renderSucursalesOrg(sucursales = []) {
+    const container = document.getElementById('cfg-sucursales-lista');
+    if (!container) return;
+
+    if (!sucursales.length) {
+      container.innerHTML = `<p class="text-xs text-slate-400 text-center py-3">Sin sucursales activas registradas.</p>`;
+      return;
+    }
+
+    container.innerHTML = sucursales
+      .map(
+        (suc) => `
+        <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          <div class="min-w-0">
+            <p class="font-extrabold text-slate-800 truncate">
+              <i class="fa-solid fa-store text-blue-600 mr-1.5"></i>${suc.nombre || 'Sucursal'}
+            </p>
+            <p class="text-[11px] text-slate-500 truncate">${suc.direccion || 'Sin dirección registrada'}${suc.telefono ? ` · ${suc.telefono}` : ''}</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+            suc.activa !== false ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
+          }">${suc.activa !== false ? 'Activa' : 'Inactiva'}</span>
+        </div>`
+      )
+      .join('');
   }
 
   sincronizarPerfilesConApp() {
@@ -1413,7 +1489,39 @@ export class ConfigPersonalView {
       document.getElementById('form-crear-personal')?.reset();
       await this.cargarPersonalYBitacora();
     } catch (err) {
-      this.notify(`Error al registrar personal: ${err.message}`, 'error');
+      if (err?.isQuotaError) {
+        this.notify('Límite de colaboradores alcanzado en tu plan actual.', 'warning');
+      } else {
+        this.notify(`Error al registrar personal: ${err.message}`, 'error');
+      }
+    }
+  }
+
+  async crearSucursal() {
+    const nombre = document.getElementById('suc-nueva-nombre')?.value.trim();
+    const direccion = document.getElementById('suc-nueva-direccion')?.value.trim() || '';
+    const telefono = document.getElementById('suc-nueva-telefono')?.value.trim() || '';
+
+    if (!nombre || nombre.length < 2) {
+      this.notify('Ingresa un nombre válido para la nueva sucursal.', 'warning');
+      return;
+    }
+
+    try {
+      const res = await this.api.post('/sucursales', {
+        nombre,
+        direccion,
+        telefono,
+      });
+      this.notify(res.mensaje || `Sucursal ${nombre} registrada.`, 'success');
+      document.getElementById('form-crear-sucursal')?.reset();
+      await this.cargarPersonalYBitacora();
+    } catch (err) {
+      if (err?.isQuotaError) {
+        this.notify('Límite de sucursales alcanzado en tu plan actual.', 'warning');
+      } else {
+        this.notify(`Error al registrar sucursal: ${err.message}`, 'error');
+      }
     }
   }
 

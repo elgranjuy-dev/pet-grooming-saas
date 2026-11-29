@@ -1950,7 +1950,11 @@ export class ClientesView {
         await this.abrirExpedienteCliente(nuevo.id, true);
       }
     } catch (err) {
-      this.notify(`Error al registrar cliente: ${err.message}`, 'error');
+      if (err?.isQuotaError) {
+        this.notify('Límite de clientes alcanzado en tu plan actual.', 'warning');
+      } else {
+        this.notify(`Error al registrar cliente: ${err.message}`, 'error');
+      }
     }
   }
 

@@ -5,14 +5,15 @@
  * el flujo de login por subdominio (Usuario + Contraseña), vistas dinámicas por rol,
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
-import { ApiClient } from './core/ApiClient.js?v=0.9.6';
+import { ApiClient } from './core/ApiClient.js?v=0.9.7';
 import { SessionManager } from './core/SessionManager.js?v=0.9.6';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
+import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.7';
 import { DashboardView } from './views/DashboardView.js?v=0.9.5';
 import { AgendaView } from './views/AgendaView.js?v=0.9.5';
-import { ClientesView } from './views/ClientesView.js?v=0.9.5';
+import { ClientesView } from './views/ClientesView.js?v=0.9.7';
 import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.5';
-import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.5';
+import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.7';
 
 export class App {
   constructor() {
@@ -21,6 +22,11 @@ export class App {
     this.api.setSessionManager(this.session);
 
     const notifyBound = this.notify.bind(this);
+    this.upgradeModal = new UpgradePlanModal(this.api, this.session, notifyBound);
+    this.api.setOnQuotaExceeded((quotaData) => {
+      this.upgradeModal.openFromQuotaError(quotaData);
+    });
+
     this.widgets = new WidgetManager(notifyBound);
     this.views = {
       dashboard: new DashboardView(this.api, notifyBound),
@@ -36,6 +42,7 @@ export class App {
 
   async init() {
     this.widgets.init();
+    this.upgradeModal.init();
     this.views.dashboard.init();
     this.views.agenda.init();
     this.views.clientes.init();
@@ -154,6 +161,7 @@ export class App {
 
     setText('sidebar-org-nombre', s.organizacion_nombre);
     setText('sidebar-sucursal-nombre', s.sucursal_nombre);
+    setText('sidebar-plan-nombre', `Plan ${s.organizacion_plan || 'Pro'}`);
     setText('sidebar-usuario-nombre', s.usuario_nombre);
     setText('sidebar-usuario-rol', s.rol);
     setText(

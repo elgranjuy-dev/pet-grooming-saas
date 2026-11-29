@@ -13,6 +13,7 @@ export class SuperAdminApp {
   static STORAGE_KEY = 'furgo_superadmin_session_v1';
 
   static PLAN_LIMITS = {
+    'Freemium': { max_sucursales: 1, max_usuarios: 2, max_clientes: 100 },
     'Básico': { max_sucursales: 1, max_usuarios: 5, max_clientes: 500 },
     'Pro': { max_sucursales: 5, max_usuarios: 25, max_clientes: 5000 },
     'Enterprise': { max_sucursales: 20, max_usuarios: 100, max_clientes: 50000 },

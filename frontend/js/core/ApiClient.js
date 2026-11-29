@@ -19,10 +19,15 @@ export class ApiClient {
 
     this.baseUrl = (window.API_BASE_URL || defaultBaseUrl).replace(/\/+$/, '');
     this.sessionManager = sessionManager;
+    this.onQuotaExceeded = null;
   }
 
   setSessionManager(sessionManager) {
     this.sessionManager = sessionManager;
+  }
+
+  setOnQuotaExceeded(handler) {
+    this.onQuotaExceeded = typeof handler === 'function' ? handler : null;
   }
 
   getContext() {
@@ -132,8 +137,50 @@ export class ApiClient {
     }
 
     if (!response.ok) {
-      const message = data.detail || data.mensaje || `Error HTTP ${response.status}`;
-      throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
+      const detailObj =
+        data && typeof data.detail === 'object' && data.detail !== null
+          ? data.detail
+          : null;
+
+      const quotaPayload =
+        response.status === 403 && detailObj && detailObj.code === 'QUOTA_EXCEEDED'
+          ? detailObj
+          : response.status === 403 && data && data.code === 'QUOTA_EXCEEDED'
+          ? data
+          : null;
+
+      const rawMessage =
+        quotaPayload?.message ||
+        quotaPayload?.error ||
+        (typeof data.detail === 'string'
+          ? data.detail
+          : detailObj?.message || detailObj?.error) ||
+        data.mensaje ||
+        `Error HTTP ${response.status}`;
+
+      const err = new Error(
+        typeof rawMessage === 'string' ? rawMessage : JSON.stringify(rawMessage)
+      );
+      err.status = response.status;
+      err.data = data;
+
+      if (quotaPayload) {
+        err.isQuotaError = true;
+        err.code = quotaPayload.code;
+        err.quota = quotaPayload;
+
+        if (typeof this.onQuotaExceeded === 'function') {
+          try {
+            this.onQuotaExceeded(quotaPayload);
+          } catch (_) {}
+        } else if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(
+            new CustomEvent('furgo:quota-exceeded', { detail: quotaPayload })
+          );
+        }
+      }
+
+      throw err;
     }
 
     return data;
