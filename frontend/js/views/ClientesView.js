@@ -103,7 +103,11 @@ export class ClientesView {
     const btnCancelarNuevoCliente = document.getElementById('btn-cancelar-modal-nuevo-cliente');
 
     if (btnOpenNuevoCliente && modalNuevoCliente) {
-      btnOpenNuevoCliente.addEventListener('click', () => {
+      btnOpenNuevoCliente.addEventListener('click', async () => {
+        if (window.furgoApp?.upgradeModal) {
+          const permitido = await window.furgoApp.upgradeModal.verificarCuotaAntesDeAlta('clientes');
+          if (!permitido) return;
+        }
         modalNuevoCliente.classList.remove('hidden');
         setTimeout(() => {
           document.getElementById('cliente-nombre')?.focus();

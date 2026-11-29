@@ -413,6 +413,15 @@ export class SessionManager {
     return Boolean(s && s.organizacion_id && s.sucursal_id && s.usuario_id);
   }
 
+  isCuentaBloqueada() {
+    const s = this.getSession();
+    if (!s) return false;
+    return Boolean(
+      s.cuenta_bloqueada ||
+        String(s.organizacion_estado || 'Activa').trim().toLowerCase() !== 'activa'
+    );
+  }
+
   isSuperAdminImpersonating() {
     const s = this.getSession();
     return Boolean(s && s.superadmin_impersonating);
@@ -646,11 +655,22 @@ export class SessionManager {
       this.setPerfiles(res.perfiles);
     }
 
+    const estadoOrg = res.estado || org.estado || 'Activa';
+    const cuentaBloqueada = Boolean(
+      res.cuenta_bloqueada ||
+        org.cuenta_bloqueada ||
+        String(estadoOrg).trim().toLowerCase() !== 'activa'
+    );
+
     const sessionPayload = {
       saas_token: finalToken || null,
       organizacion_id: res.organizacion_id || org.id,
       organizacion_nombre: res.organizacion_nombre || org.nombre || 'Organización',
       organizacion_plan: res.plan || org.plan_nombre || org.plan || 'Pro',
+      organizacion_estado: estadoOrg,
+      cuenta_bloqueada: cuentaBloqueada,
+      motivo_bloqueo:
+        res.motivo_bloqueo || org.motivo_bloqueo || (cuentaBloqueada ? 'Falta de pago' : null),
       sucursal_id: res.sucursal_id || suc.id,
       sucursal_nombre: res.sucursal_nombre || suc.nombre || 'Sucursal Matriz',
       usuario_id: usr.id,

@@ -357,11 +357,22 @@ export class SuperAdminApp {
       const usr = res.usuario || {};
       const token = res.token || '';
 
+      const estadoOrg = res.estado || org.estado || 'Activa';
+      const cuentaBloqueada = Boolean(
+        res.cuenta_bloqueada ||
+          org.cuenta_bloqueada ||
+          String(estadoOrg).trim().toLowerCase() !== 'activa'
+      );
+
       const sessionPayload = {
         saas_token: token || null,
         organizacion_id: res.organizacion_id || org.id,
         organizacion_nombre: res.organizacion_nombre || org.nombre || 'Organización',
         organizacion_plan: res.plan || org.plan_nombre || org.plan || 'Pro',
+        organizacion_estado: estadoOrg,
+        cuenta_bloqueada: cuentaBloqueada,
+        motivo_bloqueo:
+          res.motivo_bloqueo || org.motivo_bloqueo || (cuentaBloqueada ? 'Falta de pago' : null),
         sucursal_id: res.sucursal_id || suc.id,
         sucursal_nombre: res.sucursal_nombre || suc.nombre || 'Sucursal Matriz',
         usuario_id: usr.id || org.id,

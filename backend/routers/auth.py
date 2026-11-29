@@ -155,15 +155,13 @@ def _construir_sesion_completa(
     sucursal_preferida_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Valida estado del tenant (Kill-Switch), resuelve sucursal activa,
-    registra entrada en asistencias y bitácora, y devuelve el payload de sesión.
+    Resuelve estado de suscripción (Activa vs Suspendida por falta de pago), sucursal activa,
+    registra entrada en asistencias (si la cuenta está activa) y bitácora, y devuelve el payload de sesión.
     """
     usuario = SecurityManager.normalizar_usuario_crm(usuario, ocultar_pin=False)
-    if str(org.get("estado", "Activa")).lower() != "activa":
-        raise HTTPException(
-            status_code=403,
-            detail=f"La cuenta de '{org.get('nombre')}' se encuentra suspendida. Contacta al soporte de furgo.mx.",
-        )
+    estado_org = str(org.get("estado_suscripcion") or org.get("estado") or "Activa").strip()
+    cuenta_bloqueada = estado_org.lower() != "activa"
+    motivo_bloqueo = "Falta de pago" if cuenta_bloqueada else None
 
     sucs = (
         db.table("sucursales")
@@ -176,6 +174,16 @@ def _construir_sesion_completa(
         or []
     )
     if not sucs:
+        sucs = (
+            db.table("sucursales")
+            .select("*")
+            .eq("organizacion_id", org["id"])
+            .order("created_at")
+            .execute()
+            .data
+            or []
+        )
+    if not sucs:
         raise HTTPException(
             status_code=404,
             detail="Esta organización no tiene sucursales activas configuradas.",
@@ -186,7 +194,7 @@ def _construir_sesion_completa(
 
     asistencias_repo = BranchRepository(db, "asistencias", org["id"], sucursal["id"])
     asistencia = {}
-    if usuario.get("id") and usuario.get("id") != org["id"]:
+    if not cuenta_bloqueada and usuario.get("id") and usuario.get("id") != org["id"]:
         try:
             asistencia = asistencias_repo.insert(
                 {
@@ -204,8 +212,12 @@ def _construir_sesion_completa(
         suc_id=sucursal["id"],
         usuario=usuario["nombre"],
         rol=usuario["rol"],
-        accion="LOGIN_EXITOSO",
-        detalle=f"Inicio de sesión ({usuario['rol']}) en {sucursal.get('nombre')}",
+        accion="LOGIN_CUENTA_BLOQUEADA_PAGO" if cuenta_bloqueada else "LOGIN_EXITOSO",
+        detalle=(
+            f"Acceso redirigido a pantalla de bloqueo por falta de pago ({usuario['rol']})"
+            if cuenta_bloqueada
+            else f"Inicio de sesión ({usuario['rol']}) en {sucursal.get('nombre')}"
+        ),
     )
 
     usuario_seguro = {k: v for k, v in usuario.items() if k != "pin"}
@@ -218,8 +230,14 @@ def _construir_sesion_completa(
         "autenticado": True,
         "ok": True,
         "token": jwt_token,
+        "estado": estado_org,
+        "cuenta_bloqueada": cuenta_bloqueada,
+        "motivo_bloqueo": motivo_bloqueo,
         "organizacion": {
             **org_clean,
+            "estado": estado_org,
+            "cuenta_bloqueada": cuenta_bloqueada,
+            "motivo_bloqueo": motivo_bloqueo,
             "plan_nombre": plan_nombre,
             "subdominio": _slugify(org.get("nombre", "")),
             "sucursales": sucs,
@@ -235,7 +253,11 @@ def _construir_sesion_completa(
         "asistencia": asistencia,
         "perfiles": perfiles,
         "catalogo_permisos": CATALOGO_PERMISOS,
-        "mensaje": f"Bienvenido(a), {usuario['nombre']} ({usuario['rol']})",
+        "mensaje": (
+            f"Cuenta bloqueada por falta de pago ({org.get('nombre')})."
+            if cuenta_bloqueada
+            else f"Bienvenido(a), {usuario['nombre']} ({usuario['rol']})"
+        ),
     }
 
 
@@ -283,14 +305,11 @@ def login_saas_corporativo(
             detail="Credenciales corporativas inválidas.",
         )
 
-    estado_suscripcion = str(
-        org.get("estado_suscripcion") or org.get("estado") or "activa"
-    ).strip().lower()
-    if estado_suscripcion == "suspendida":
-        raise HTTPException(
-            status_code=403,
-            detail=f"La suscripción de '{org.get('nombre', 'esta organización')}' está suspendida. Contacta al soporte de furgo.mx.",
-        )
+    estado_org = str(
+        org.get("estado_suscripcion") or org.get("estado") or "Activa"
+    ).strip()
+    cuenta_bloqueada = estado_org.lower() != "activa"
+    motivo_bloqueo = "Falta de pago" if cuenta_bloqueada else None
 
     sucs_res = (
         db.table("sucursales")
@@ -309,10 +328,16 @@ def login_saas_corporativo(
 
     return {
         "token": jwt_token,
+        "estado": estado_org,
+        "cuenta_bloqueada": cuenta_bloqueada,
+        "motivo_bloqueo": motivo_bloqueo,
         "organizacion": {
             "id": org["id"],
             "nombre": org["nombre"],
             "plan_nombre": plan_nombre,
+            "estado": estado_org,
+            "cuenta_bloqueada": cuenta_bloqueada,
+            "motivo_bloqueo": motivo_bloqueo,
         },
         "sucursales": sucursales,
     }
