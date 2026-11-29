@@ -80,8 +80,12 @@
   <div id="impersonate-banner" class="hidden w-full shrink-0 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 text-white px-4 py-2 shadow-md border-b border-blue-400/30 z-30">
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 font-extrabold uppercase tracking-wider text-[10px]">
+        <span id="impersonate-banner-mode-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 font-extrabold uppercase tracking-wider text-[10px]">
           <i class="fa-solid fa-user-secret"></i> Impersonating
+        </span>
+        <span id="impersonate-banner-org-wrap" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-100 font-extrabold text-[11px]">
+          <i class="fa-solid fa-building text-[10px]"></i>
+          <span id="impersonate-banner-org-name">Empresa</span>
         </span>
         <span>
           Estás viendo y operando como:
@@ -94,14 +98,19 @@
       </div>
       <div class="flex items-center gap-2 ml-auto">
         <button id="btn-change-impersonate-top" type="button"
-          class="px-2.5 py-1 rounded-lg bg-blue-800/80 hover:bg-blue-900 text-blue-100 font-semibold text-[11px] border border-blue-400/30 transition flex items-center gap-1">
+          class="px-2.5 py-1 rounded-lg bg-blue-800/80 hover:bg-blue-900 text-blue-100 font-semibold text-[11px] border border-blue-400/30 transition flex items-center gap-1 cursor-pointer">
           <i class="fa-solid fa-users-viewfinder text-[10px]"></i>
           <span>Cambiar Usuario</span>
         </button>
         <button id="btn-exit-impersonate-top" type="button"
-          class="px-3 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 font-extrabold text-[11px] shadow-sm transition flex items-center gap-1.5">
+          class="px-3 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 font-extrabold text-[11px] shadow-sm transition flex items-center gap-1.5 cursor-pointer">
           <i class="fa-solid fa-rotate-left text-[10px]"></i>
           <span>Salir de Impersonate</span>
+        </button>
+        <button id="btn-exit-superadmin-impersonate" type="button"
+          class="hidden px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-crown text-[10px]"></i>
+          <span>Volver a Super Admin</span>
         </button>
       </div>
     </div>
@@ -210,6 +219,15 @@
           <i class="fa-solid fa-shield-halved text-xs"></i>
           <span class="sidebar-label">Autorizaciones</span>
           <span id="badge-autorizaciones-pendientes" class="hidden px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-900 font-black text-[10px] leading-none">0</span>
+        </button>
+
+        <button id="btn-sidebar-plan-cuotas" type="button" title="Consultar consumo de cuotas y actualizar plan"
+          class="w-full py-1.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 text-xs font-bold transition flex items-center justify-between gap-2">
+          <span class="flex items-center gap-2 min-w-0">
+            <i class="fa-solid fa-crown text-xs shrink-0"></i>
+            <span id="sidebar-plan-nombre" class="sidebar-label truncate">Plan Pro</span>
+          </span>
+          <span class="sidebar-label text-[10px] font-extrabold uppercase tracking-wider text-amber-200 shrink-0">Cuotas</span>
         </button>
 
         <button id="btn-open-impersonate" type="button" title="Impersonate: Simular la vista y permisos de otro usuario sin cerrar sesión de Administrador"
@@ -1341,7 +1359,7 @@
                 <span class="widget-drag-handle w-6 h-6 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-400 hover:text-blue-600 mr-2 inline-flex items-center justify-center transition shrink-0" title="Arrastra desde aquí para mover y ordenar este bloque"><i class="fa-solid fa-grip-vertical text-xs"></i></span><i class="fa-solid fa-users-gear text-indigo-600 mr-1.5"></i>Colaboradores, Perfiles y Accesos
               </h3>
               <div class="widget-actions flex items-center gap-1.5 shrink-0 ml-auto">
-                <span class="widget-header-extra text-[10px] text-slate-400 hidden sm:inline">El rol define la vista</span>
+                <span id="cfg-cuota-usuarios-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-blue-50 text-blue-700 border border-blue-200">Cuota: --</span>
                 <div class="widget-window-controls flex items-center gap-1 pl-1">
                   <button type="button" class="widget-minimize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Minimizar / Expandir bloque">
                     <i class="fa-solid fa-minus text-xs pointer-events-none"></i>
@@ -1387,8 +1405,46 @@
             </div>
           </div>
 
+          <!-- Bloque 4B: Sucursales y Cuotas del Plan -->
+          <div class="module-widget lg:col-span-6 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm" data-widget-id="cfg-sucursales">
+            <div draggable="true" class="widget-header flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+              <h3 class="widget-title text-sm font-bold text-slate-800 flex items-center">
+                <span class="widget-drag-handle w-6 h-6 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-400 hover:text-blue-600 mr-2 inline-flex items-center justify-center transition shrink-0" title="Arrastra desde aquí para mover y ordenar este bloque"><i class="fa-solid fa-grip-vertical text-xs"></i></span><i class="fa-solid fa-store text-emerald-600 mr-1.5"></i>Sucursales y Plan Contratado
+              </h3>
+              <div class="widget-actions flex items-center gap-1.5 shrink-0 ml-auto">
+                <span id="cfg-cuota-sucursales-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">Cuota: --</span>
+                <button id="btn-cfg-ver-cuotas" type="button"
+                  class="px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 font-bold text-[10px] transition inline-flex items-center gap-1 cursor-pointer">
+                  <i class="fa-solid fa-crown text-[10px]"></i> Ver Plan
+                </button>
+                <div class="widget-window-controls flex items-center gap-1 pl-1">
+                  <button type="button" class="widget-minimize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Minimizar / Expandir bloque">
+                    <i class="fa-solid fa-minus text-xs pointer-events-none"></i>
+                  </button>
+                  <button type="button" class="widget-maximize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Maximizar bloque a pantalla completa">
+                    <i class="fa-solid fa-expand text-xs pointer-events-none"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="widget-body pt-3.5 space-y-3">
+              <form id="form-crear-sucursal" class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                <input id="suc-nueva-nombre" type="text" required minlength="2" placeholder="Nombre de sucursal"
+                  class="rounded-xl border border-slate-300 px-2.5 py-2" />
+                <input id="suc-nueva-direccion" type="text" placeholder="Dirección / Ciudad"
+                  class="rounded-xl border border-slate-300 px-2.5 py-2" />
+                <input id="suc-nueva-telefono" type="text" placeholder="Teléfono (opcional)"
+                  class="rounded-xl border border-slate-300 px-2.5 py-2" />
+                <button type="submit" class="sm:col-span-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition cursor-pointer">
+                  <i class="fa-solid fa-store mr-1"></i>Agregar Nueva Sucursal
+                </button>
+              </form>
+              <div id="cfg-sucursales-lista" class="space-y-1.5 max-h-48 overflow-y-auto"></div>
+            </div>
+          </div>
+
           <!-- Bloque 5: Bitácora de Auditoría -->
-          <div class="module-widget lg:col-span-6 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm" data-widget-id="cfg-bitacora">
+          <div class="module-widget lg:col-span-12 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm" data-widget-id="cfg-bitacora">
             <div draggable="true" class="widget-header flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
               <h3 class="widget-title text-sm font-bold text-slate-800 flex items-center">
                 <span class="widget-drag-handle w-6 h-6 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-400 hover:text-blue-600 mr-2 inline-flex items-center justify-center transition shrink-0" title="Arrastra desde aquí para mover y ordenar este bloque"><i class="fa-solid fa-grip-vertical text-xs"></i></span><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Bitácora de Auditoría en Tiempo Real
@@ -1899,6 +1955,100 @@
   </div>
 
   <!-- =====================================================================
+       MODAL: ACTUALIZACIÓN DE PLAN (UPGRADE) Y CONTROL DE CUOTAS
+  ====================================================================== -->
+  <div id="modal-upgrade-plan" class="hidden fixed inset-0 z-[85] bg-slate-900/80 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+    <div class="w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <!-- Encabezado oscuro estilo furgo.mx -->
+      <div class="px-5 py-4 bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 text-white flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/35 text-amber-300 flex items-center justify-center text-lg shrink-0">
+            <i class="fa-solid fa-crown"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 id="upgrade-modal-titulo" class="text-sm sm:text-base font-extrabold truncate">
+                Límite de cuota alcanzado
+              </h3>
+              <span id="upgrade-modal-plan-actual"
+                class="px-2.5 py-0.5 rounded-full bg-blue-600/30 border border-blue-400/40 text-blue-200 text-[10px] font-extrabold uppercase tracking-wider">
+                Plan Actual
+              </span>
+            </div>
+            <p id="upgrade-modal-subtitulo" class="text-[11px] text-slate-300 truncate mt-0.5">
+              Consulta el consumo de tu plan y escala tu capacidad al instante
+            </p>
+          </div>
+        </div>
+        <button id="btn-cerrar-modal-upgrade" type="button" aria-label="Cerrar modal de upgrade"
+          class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition shrink-0 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+
+      <!-- Cuerpo del modal -->
+      <div class="p-5 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
+        <!-- Alerta de bloqueo HTTP 403 QUOTA_EXCEEDED -->
+        <div id="upgrade-modal-alerta-bloqueo" class="hidden p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <div class="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-triangle-exclamation text-xs"></i>
+            </div>
+            <div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-extrabold text-rose-900">Alta bloqueada por cuota del plan</span>
+                <span id="upgrade-modal-alerta-recurso"
+                  class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-extrabold uppercase">
+                  Recurso
+                </span>
+              </div>
+              <p id="upgrade-modal-alerta-mensaje" class="text-rose-800 mt-0.5 leading-snug"></p>
+            </div>
+          </div>
+          <span id="upgrade-modal-alerta-contador"
+            class="px-3 py-1 rounded-xl bg-white border border-rose-200 font-mono font-black text-rose-700 text-[11px] shrink-0 self-start sm:self-center">
+            100%
+          </span>
+        </div>
+
+        <!-- Barras de consumo actual de los 3 recursos -->
+        <div>
+          <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mb-2">
+            Consumo Actual de tu Organización
+          </p>
+          <div id="upgrade-modal-cuotas-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5"></div>
+        </div>
+
+        <!-- Confirmación de solicitud de upgrade -->
+        <div id="upgrade-modal-solicitud-confirmacion"
+          class="hidden p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200"></div>
+
+        <!-- Comparativa de planes furgo.mx -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              Planes Disponibles en furgo.mx
+            </p>
+            <span class="text-[11px] text-slate-400">Sin plazos forzosos · Activación inmediata</span>
+          </div>
+          <div id="upgrade-modal-planes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+        </div>
+      </div>
+
+      <!-- Pie del modal -->
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <p class="text-[11px] text-slate-500">
+          ¿Necesitas una cuota personalizada? Escríbenos a <strong class="text-slate-700">hola@furgo.mx</strong>
+        </p>
+        <button id="btn-cancelar-modal-upgrade" type="button"
+          class="px-4 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-xs transition cursor-pointer">
+          Entendido, volver al panel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
        MODAL: AUTORIZACIÓN DE SUPERVISOR (PIN INMEDIATO O APROBACIÓN REMOTA EN LÍNEA)
   ====================================================================== -->
   <div id="modal-autorizacion-supervisor" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
@@ -2035,6 +2185,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.7"></script>
+  <script type="module" src="./js/App.js?v=0.9.8"></script>
 </body>
 </html>

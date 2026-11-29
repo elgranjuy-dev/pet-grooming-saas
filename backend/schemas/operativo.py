@@ -213,3 +213,10 @@ class MatrizPerfilesBatchInput(ContextoOperativoMixin):
     perfiles: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class SucursalCreate(ContextoOperativoMixin):
+    nombre: str = Field(..., min_length=2)
+    direccion: Optional[str] = ""
+    telefono: Optional[str] = ""
+
+
+

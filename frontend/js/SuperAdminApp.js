@@ -13,6 +13,7 @@ export class SuperAdminApp {
   static STORAGE_KEY = 'furgo_superadmin_session_v1';
 
   static PLAN_LIMITS = {
+    'Freemium': { max_sucursales: 1, max_usuarios: 2, max_clientes: 100 },
     'Básico': { max_sucursales: 1, max_usuarios: 5, max_clientes: 500 },
     'Pro': { max_sucursales: 5, max_usuarios: 25, max_clientes: 5000 },
     'Enterprise': { max_sucursales: 20, max_usuarios: 100, max_clientes: 50000 },
@@ -122,6 +123,13 @@ export class SuperAdminApp {
     // Selector de organización en pestaña Gestión
     document.getElementById('tenant-manage-select')?.addEventListener('change', (e) => {
       this.seleccionarOrganizacionParaEdicion(e.target.value);
+    });
+
+    // Impersonate desde la pestaña Gestión de Clientes
+    document.getElementById('btn-sa-impersonate-selected')?.addEventListener('click', async () => {
+      const targetId =
+        document.getElementById('tenant-manage-select')?.value || this.selectedOrgId;
+      await this.impersonateOrganizacion(targetId);
     });
 
     // Guardar edición de suscripción
@@ -285,8 +293,13 @@ export class SuperAdminApp {
               </span>
             </td>
             <td class="py-2.5 px-2 text-right space-x-1 whitespace-nowrap">
+              <button type="button" data-impersonate-org="${o.id}"
+                class="btn-sa-impersonate px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-2xs transition cursor-pointer"
+                title="Ingresar directamente al panel de esta empresa sin credenciales">
+                <i class="fa-solid fa-user-secret mr-1"></i>Impersonate
+              </button>
               <button type="button" data-manage-org="${o.id}"
-                class="btn-sa-manage px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px]">
+                class="btn-sa-manage px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-[11px] cursor-pointer">
                 <i class="fa-solid fa-pen-to-square mr-1"></i>Gestionar
               </button>
               <button type="button" data-toggle-org="${o.id}"
@@ -294,7 +307,7 @@ export class SuperAdminApp {
                   esActiva
                     ? 'bg-red-50 hover:bg-red-100 text-red-700'
                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
-                } font-bold text-[11px]">
+                } font-bold text-[11px] cursor-pointer">
                 <i class="fa-solid ${esActiva ? 'fa-ban' : 'fa-circle-check'} mr-1"></i>${
                   esActiva ? 'Suspender' : 'Activar'
                 }
@@ -303,6 +316,13 @@ export class SuperAdminApp {
           </tr>`;
       })
       .join('');
+
+    tbody.querySelectorAll('.btn-sa-impersonate').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const orgId = btn.getAttribute('data-impersonate-org');
+        await this.impersonateOrganizacion(orgId);
+      });
+    });
 
     tbody.querySelectorAll('.btn-sa-toggle').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -318,6 +338,63 @@ export class SuperAdminApp {
         this.switchTab('tenants');
       });
     });
+  }
+
+  async impersonateOrganizacion(orgId, sucursalId = null) {
+    if (!orgId) {
+      this.notify('Selecciona primero una organización para hacer Impersonate.', 'warning');
+      return;
+    }
+
+    try {
+      const res = await this.api.post(
+        `/superadmin/organizaciones/${orgId}/impersonate`,
+        sucursalId ? { sucursal_id: sucursalId } : {}
+      );
+
+      const org = res.organizacion || {};
+      const suc = res.sucursal || {};
+      const usr = res.usuario || {};
+      const token = res.token || '';
+
+      const sessionPayload = {
+        saas_token: token || null,
+        organizacion_id: res.organizacion_id || org.id,
+        organizacion_nombre: res.organizacion_nombre || org.nombre || 'Organización',
+        organizacion_plan: res.plan || org.plan_nombre || org.plan || 'Pro',
+        sucursal_id: res.sucursal_id || suc.id,
+        sucursal_nombre: res.sucursal_nombre || suc.nombre || 'Sucursal Matriz',
+        usuario_id: usr.id || org.id,
+        usuario_nombre: usr.nombre || 'Dueño',
+        rol: usr.rol || 'Dueño',
+        asistencia_id: null,
+        hora_entrada: new Date().toISOString(),
+        is_impersonating: false,
+        original_admin: null,
+        superadmin_impersonating: true,
+        superadmin_return_url: './superadmin.html',
+      };
+
+      sessionStorage.setItem('furgo_session_v1', JSON.stringify(sessionPayload));
+      if (token) {
+        sessionStorage.setItem('saas_token', String(token));
+      } else {
+        sessionStorage.removeItem('saas_token');
+      }
+      if (Array.isArray(res.perfiles) && res.perfiles.length) {
+        try {
+          localStorage.setItem('furgo_perfiles_permisos_v2', JSON.stringify(res.perfiles));
+        } catch (_) {}
+      }
+
+      this.notify(
+        `Entrando a ${sessionPayload.organizacion_nombre} (${sessionPayload.sucursal_nombre})...`,
+        'success'
+      );
+      window.location.href = './index.html';
+    } catch (err) {
+      this.notify(`No se pudo iniciar Impersonate: ${err.message}`, 'error');
+    }
   }
 
   async toggleEstadoOrganizacion(orgId) {
@@ -414,18 +491,33 @@ export class SuperAdminApp {
         ? sucs
             .map(
               (s) => `
-              <div class="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
-                <div>
+              <div class="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
                   <span class="font-bold text-slate-800">${s.nombre}</span>
                   <span class="text-slate-500 ml-1">${s.direccion || ''}</span>
                 </div>
-                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold text-[10px]">
-                  ${s.activa ? 'Activa' : 'Inactiva'}
-                </span>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-700 font-semibold text-[10px]">
+                    ${s.activa ? 'Activa' : 'Inactiva'}
+                  </span>
+                  <button type="button" data-impersonate-org="${org.id}" data-impersonate-suc="${s.id}"
+                    class="btn-sa-impersonate-sucursal px-2 py-0.5 rounded-md bg-blue-600 hover:bg-blue-700 text-white font-bold text-[10px] transition cursor-pointer"
+                    title="Entrar directamente a esta sucursal">
+                    <i class="fa-solid fa-user-secret mr-0.5"></i>Entrar
+                  </button>
+                </div>
               </div>`
             )
             .join('')
         : `<p class="text-xs text-slate-400">Sin sucursales registradas.</p>`;
+
+      sucsContainer.querySelectorAll('.btn-sa-impersonate-sucursal').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const targetOrg = btn.getAttribute('data-impersonate-org');
+          const targetSuc = btn.getAttribute('data-impersonate-suc');
+          await this.impersonateOrganizacion(targetOrg, targetSuc);
+        });
+      });
     }
   }
 

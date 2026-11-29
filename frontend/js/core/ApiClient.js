@@ -19,10 +19,15 @@ export class ApiClient {
 
     this.baseUrl = (window.API_BASE_URL || defaultBaseUrl).replace(/\/+$/, '');
     this.sessionManager = sessionManager;
+    this.onQuotaExceeded = null;
   }
 
   setSessionManager(sessionManager) {
     this.sessionManager = sessionManager;
+  }
+
+  setOnQuotaExceeded(handler) {
+    this.onQuotaExceeded = typeof handler === 'function' ? handler : null;
   }
 
   getContext() {
@@ -132,21 +137,50 @@ export class ApiClient {
     }
 
     if (!response.ok) {
-      const detail = data.detail;
-      let message = data.mensaje || `Error HTTP ${response.status}`;
-      let code = data.code || null;
+      const detailObj =
+        data && typeof data.detail === 'object' && data.detail !== null
+          ? data.detail
+          : null;
 
-      if (typeof detail === 'string') {
-        message = detail;
-      } else if (detail && typeof detail === 'object') {
-        message = detail.message || detail.detail || JSON.stringify(detail);
-        code = detail.code || code;
+      const quotaPayload =
+        response.status === 403 && detailObj && detailObj.code === 'QUOTA_EXCEEDED'
+          ? detailObj
+          : response.status === 403 && data && data.code === 'QUOTA_EXCEEDED'
+          ? data
+          : null;
+
+      const rawMessage =
+        quotaPayload?.message ||
+        quotaPayload?.error ||
+        (typeof data.detail === 'string'
+          ? data.detail
+          : detailObj?.message || detailObj?.detail || detailObj?.error) ||
+        data.mensaje ||
+        `Error HTTP ${response.status}`;
+
+      const err = new Error(
+        typeof rawMessage === 'string' ? rawMessage : JSON.stringify(rawMessage)
+      );
+      err.status = response.status;
+      err.code = (detailObj && detailObj.code) || data.code || null;
+      err.data = detailObj || data;
+
+      if (quotaPayload) {
+        err.isQuotaError = true;
+        err.code = quotaPayload.code;
+        err.quota = quotaPayload;
+
+        if (typeof this.onQuotaExceeded === 'function') {
+          try {
+            this.onQuotaExceeded(quotaPayload);
+          } catch (_) {}
+        } else if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+          window.dispatchEvent(
+            new CustomEvent('furgo:quota-exceeded', { detail: quotaPayload })
+          );
+        }
       }
 
-      const err = new Error(message);
-      err.status = response.status;
-      err.code = code;
-      err.data = detail && typeof detail === 'object' ? detail : data;
       throw err;
     }
 

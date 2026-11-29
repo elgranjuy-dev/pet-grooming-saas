@@ -413,9 +413,23 @@ export class SessionManager {
     return Boolean(s && s.organizacion_id && s.sucursal_id && s.usuario_id);
   }
 
+  isSuperAdminImpersonating() {
+    const s = this.getSession();
+    return Boolean(s && s.superadmin_impersonating);
+  }
+
+  salirDeSuperAdminImpersonate() {
+    const s = this.getSession();
+    const returnUrl = (s && s.superadmin_return_url) || './superadmin.html';
+    // Limpia únicamente la sesión operativa del tenant sin cerrar la sesión de Super Admin
+    this.clearSession();
+    return returnUrl;
+  }
+
   canImpersonate() {
     const s = this.getSession();
     if (!s) return false;
+    if (s.superadmin_impersonating) return true;
     if (s.is_impersonating && s.original_admin) {
       return (
         ['Dueño', 'Administrador'].includes(s.original_admin.rol) ||

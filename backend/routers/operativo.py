@@ -33,10 +33,12 @@ from backend.schemas.operativo import (
     PlantillaDiaUpdate,
     ProductoCreate,
     ServicioCreate,
+    SucursalCreate,
     UsuarioCreate,
     UsuarioUpdate,
 )
 from backend.services.autorizaciones import AutorizacionesService
+from backend.services.cuotas import QuotaService
 from backend.services.disponibilidad import AvailabilityEngine
 from backend.services.perfiles_permisos import (
     CATALOGO_PERMISOS,
@@ -145,6 +147,83 @@ def _exigir_autorizacion_supervisor(
             "message": f"Para {descripcion_accion} se requiere PIN de Supervisor (Dueño/Administrador) o solicitar aprobación remota en línea.",
         },
     )
+
+
+# -------------------------------------------------------------------------
+# 0. CUOTAS Y PLAN CONTRATADO (Motor de Cuotas)
+# -------------------------------------------------------------------------
+@router.get("/cuotas")
+def obtener_cuotas_organizacion(
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Devuelve el consumo actual y límites (sucursales, usuarios, clientes) del plan vigente."""
+    return QuotaService.obtener_resumen_cuotas(db, ctx.organizacion_id)
+
+
+@router.post("/sucursales")
+def crear_sucursal_organizacion(
+    payload: SucursalCreate,
+    ctx: SessionContext = Depends(require_activity("cfg_acceso_modulo", "edicion_total")),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Crea una nueva sucursal dentro de la organización aplicando RBAC y el motor de cuotas
+    (`max_sucursales` en `organizaciones`). Devuelve HTTP 403 QUOTA_EXCEEDED si excede el plan.
+    """
+    org_id = ctx.organizacion_id
+    suc_actual = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+
+    # Validar cuota de sucursales (HTTP 403 estructurado QUOTA_EXCEEDED)
+    QuotaService.validar_cuota(
+        db=db,
+        org_id=org_id,
+        recurso="sucursales",
+        suc_id=suc_actual,
+        usuario_actual=ctx.usuario_nombre,
+        rol_actual=ctx.rol,
+    )
+
+    suc_res = (
+        db.table("sucursales")
+        .insert(
+            {
+                "organizacion_id": org_id,
+                "nombre": payload.nombre.strip(),
+                "direccion": (payload.direccion or "").strip(),
+                "telefono": (payload.telefono or "").strip(),
+                "activa": True,
+            }
+        )
+        .execute()
+    )
+    nueva_sucursal = suc_res.data[0] if suc_res.data else {}
+    nueva_suc_id = nueva_sucursal.get("id", "")
+
+    if nueva_suc_id:
+        try:
+            db.table("agenda_config").insert(
+                {
+                    "organizacion_id": org_id,
+                    "sucursal_id": nueva_suc_id,
+                    "modo_asignacion": "global",
+                    "intervalo_minutos": 60,
+                }
+            ).execute()
+        except Exception:
+            pass
+
+    ctx.registrar_auditoria(
+        db=db,
+        sucursal_id=nueva_suc_id or suc_actual,
+        accion="ALTA_SUCURSAL",
+        detalle=f"Nueva sucursal creada: {nueva_sucursal.get('nombre')}",
+    )
+
+    return {
+        "sucursal": nueva_sucursal,
+        "mensaje": f"Sucursal '{nueva_sucursal.get('nombre')}' registrada exitosamente.",
+    }
 
 
 # -------------------------------------------------------------------------
@@ -614,6 +693,16 @@ def crear_cliente(
 ) -> Dict[str, Any]:
     org_id = ctx.organizacion_id
     suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+
+    # Validar cuota de clientes del plan contratado (HTTP 403 estructurado QUOTA_EXCEEDED)
+    QuotaService.validar_cuota(
+        db=db,
+        org_id=org_id,
+        recurso="clientes",
+        suc_id=suc_id,
+        usuario_actual=ctx.usuario_nombre,
+        rol_actual=ctx.rol,
+    )
 
     clientes_repo = OrganizationRepository(db, "clientes", org_id)
     nuevo_cliente = clientes_repo.insert(
@@ -2427,23 +2516,15 @@ def crear_usuario_personal(
             detail="Solo el Dueño puede crear colaboradores con perfil 'Dueño'.",
         )
 
-    # Verificar límite de usuarios del plan
-    org_res = db.table("organizaciones").select("max_usuarios").eq("id", org_id).limit(1).execute()
-    if org_res.data:
-        max_usr = int(org_res.data[0].get("max_usuarios") or 10)
-        actuales = (
-            db.table("usuarios_crm")
-            .select("id")
-            .eq("organizacion_id", org_id)
-            .execute()
-            .data
-            or []
-        )
-        if len(actuales) >= max_usr:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Has alcanzado el límite de {max_usr} colaboradores de tu plan actual.",
-            )
+    # Validar cuota de usuarios/colaboradores del plan contratado (HTTP 403 estructurado QUOTA_EXCEEDED)
+    QuotaService.validar_cuota(
+        db=db,
+        org_id=org_id,
+        recurso="usuarios",
+        suc_id=suc_id,
+        usuario_actual=ctx.usuario_nombre,
+        rol_actual=ctx.rol,
+    )
 
     # Validar que no exista otro colaborador con el mismo nombre de usuario en la organización
     duplicados = (

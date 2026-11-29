@@ -13,9 +13,23 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 
 ### Changed
 - `backend/core/security.py`: Emisión de JWT de sesión completa (`generar_jwt_sesion`) incluyendo `usuario_id`, `rol`, `sucursal_id` y soporte para tokens temporales de Impersonate (30 min) con `impersonated_by` firmado, además de `validar_pin_supervisor`.
-- `backend/routers/auth.py`: Protección JWT en `GET /api/sucursales/{sucursal_id}/usuarios` y endurecimiento de `POST /api/auth/impersonate` para validar el JWT real del administrador, emitir un token temporal firmado al iniciar simulación y re-emitir el token original al salir.
-- `backend/routers/operativo.py`: Protección integral de todos los endpoints operativos con dependencias RBAC, bloqueo de cancelaciones/reversiones/descuentos/ajustes negativos sin autorización de Supervisor, blindaje anti-escalación en `/personal` y `/perfiles*`, y registro inmutable en `bitacora_auditoria` usando siempre la identidad verificada del JWT.
-- `frontend/js/core/ApiClient.js` y `frontend/js/core/SessionManager.js`: Propagación de códigos estructurados de error (`SUPERVISOR_AUTH_REQUIRED`), adopción de tokens temporales firmados en Impersonate y prioridad del JWT de sesión de usuario al iniciar sesión.
+- `backend/routers/auth.py` y `backend/routers/superadmin.py`: Protección JWT en `GET /api/sucursales/{sucursal_id}/usuarios`, endurecimiento de `POST /api/auth/impersonate` con tokens temporales de 30 min y emisión de JWT de sesión completa en SuperAdmin Impersonate.
+- `backend/routers/operativo.py`: Protección integral de todos los endpoints operativos (incluidos `/api/cuotas` y `/api/sucursales`) con dependencias RBAC, bloqueo de cancelaciones/reversiones/descuentos/ajustes negativos sin autorización de Supervisor, blindaje anti-escalación en `/personal` y `/perfiles*`, y registro inmutable en `bitacora_auditoria` usando siempre la identidad verificada del JWT.
+- `frontend/js/core/ApiClient.js` y `frontend/js/core/SessionManager.js`: Propagación unificada de códigos estructurados de error (`SUPERVISOR_AUTH_REQUIRED` y `QUOTA_EXCEEDED`), adopción de tokens temporales firmados en Impersonate y prioridad del JWT de sesión de usuario al iniciar sesión.
+
+## [v0.5.0] - 2026-11-29 - Motor de Cuotas por Plan y Modal de Actualización (Upgrade) (Tarea 2.3)
+
+### Added
+- `backend/services/cuotas.py`: Servicio `QuotaService` (y dependencia reutilizable `require_quota`) que consulta `max_sucursales`, `max_usuarios` y `max_clientes` en `organizaciones` (con catálogo unificado `Freemium`, `Básico`, `Pro` y `Enterprise`), calcula consumo actual, sugiere el siguiente plan de escalamiento y bloquea altas excedidas con error HTTP 403 estructurado (`code: "QUOTA_EXCEEDED"`) más registro en `bitacora_auditoria`.
+- `backend/routers/operativo.py`: Nuevos endpoints `GET /api/cuotas` (resumen en tiempo real de consumo y planes) y `POST /api/sucursales` (alta de sucursales con control de cuota `max_sucursales`), además de soporte de resolución de `organizacion_id` desde JWT `Authorization: Bearer`.
+- `backend/schemas/operativo.py`: Esquema `SucursalCreate`.
+- `frontend/js/core/UpgradePlanModal.js` y `frontend/index.html`: Modal de actualización de plan (`#modal-upgrade-plan`) con Tailwind CSS que muestra la alerta de límite alcanzado, barras de consumo actual (sucursales, colaboradores y clientes), comparativa de planes (`Freemium`, `Básico`, `Pro`, `Enterprise`) con recomendación automática y acceso directo desde el menú lateral y la sección de Configuración/Sucursales.
+- `backend/tests/test_cuotas.py`: Suite de pruebas automatizadas con `pytest` y `TestClient` para validar cuotas de clientes, usuarios, sucursales (operativo y Super Admin), HTTP 403 estructurado y resolución por JWT.
+
+### Changed
+- `backend/routers/operativo.py`: Protección de `POST /api/clientes` (`max_clientes`) y `POST /api/personal` (`max_usuarios`) mediante `QuotaService.validar_cuota` devolviendo HTTP 403 estructurado `QUOTA_EXCEEDED`.
+- `backend/routers/superadmin.py` y `frontend/superadmin.html`: Sincronización del catálogo de planes incluyendo `Freemium` y validación unificada de `max_sucursales` con HTTP 403 estructurado en `POST /api/superadmin/organizaciones/{org_id}/sucursales`.
+- `frontend/js/core/ApiClient.js`, `frontend/js/App.js`, `frontend/js/views/ClientesView.js` y `frontend/js/views/ConfigPersonalView.js`: Intercepción global de errores HTTP 403 `QUOTA_EXCEEDED` para abrir automáticamente el modal de upgrade, badges de cuota en Configuración y bloque de gestión de sucursales.
 
 ## [v0.4.0] - 2026-11-29 - Autenticación Corporativa JWT `/api/saas/login`, Consola Super Admin SaaS y Rebranding a `furgo.mx`
 
