@@ -6,14 +6,14 @@
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
 import { ApiClient } from './core/ApiClient.js?v=0.9.8';
-import { SessionManager } from './core/SessionManager.js?v=0.9.8';
+import { SessionManager } from './core/SessionManager.js?v=0.9.9';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
-import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.7';
+import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.9';
 import { DashboardView } from './views/DashboardView.js?v=0.9.5';
 import { AgendaView } from './views/AgendaView.js?v=0.9.7';
-import { ClientesView } from './views/ClientesView.js?v=0.9.7';
+import { ClientesView } from './views/ClientesView.js?v=0.9.9';
 import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.5';
-import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.7';
+import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.9';
 
 export class App {
   constructor() {
@@ -41,6 +41,7 @@ export class App {
     this._authPollTimer = null;
     this._remoteWaitTimer = null;
     this._authSupContext = null;
+    this._superAdminBypassSuspended = false;
   }
 
   async init() {
@@ -53,16 +54,44 @@ export class App {
     this.views.config.init();
 
     this.bindLoginEvents();
+    this.bindSuspendedScreenEvents();
     this.bindNavigationEvents();
     this.bindSidebarAndCheckoutEvents();
     this.bindImpersonateEvents();
     this.bindAutorizacionesEvents();
 
     if (this.session.isAuthenticated()) {
-      await this.session.sincronizarPerfilesServidor();
+      if (!this.session.isCuentaBloqueada()) {
+        await this.session.sincronizarPerfilesServidor();
+      }
       this.mostrarPanelOperativo();
     } else {
       await this.mostrarPantallaLogin();
+    }
+  }
+
+  bindSuspendedScreenEvents() {
+    const btnLogout = document.getElementById('btn-suspended-logout');
+    if (btnLogout) {
+      btnLogout.addEventListener('click', async () => {
+        this._superAdminBypassSuspended = false;
+        if (this.session.isSuperAdminImpersonating()) {
+          this.volverASuperAdmin();
+          return;
+        }
+        this.session.clearSession();
+        await this.mostrarPantallaLogin();
+      });
+    }
+
+    const btnBypass = document.getElementById('btn-suspended-superadmin-bypass');
+    if (btnBypass) {
+      btnBypass.addEventListener('click', async () => {
+        if (!this.session.isSuperAdminImpersonating()) return;
+        this._superAdminBypassSuspended = true;
+        await this.session.sincronizarPerfilesServidor();
+        this.mostrarPanelOperativo();
+      });
     }
   }
 
@@ -101,8 +130,10 @@ export class App {
 
   async mostrarPantallaLogin() {
     this.detenerPollingAutorizaciones();
+    this._superAdminBypassSuspended = false;
     document.title = 'furgo.mx — Panel Operativo Multi-Sucursal';
     document.getElementById('impersonate-banner')?.classList.add('hidden');
+    document.getElementById('suspended-screen')?.classList.add('hidden');
     document.getElementById('login-screen')?.classList.remove('hidden');
     document.getElementById('app-shell')?.classList.add('hidden');
 
@@ -138,13 +169,43 @@ export class App {
       });
       const passInput = document.getElementById('login-password-input');
       if (passInput) passInput.value = '';
-      this.notify(
-        `Sesión iniciada: ${sesion.usuario_nombre} — Vista ${sesion.rol}`,
-        'success'
-      );
+      if (!sesion.cuenta_bloqueada) {
+        this.notify(
+          `Sesión iniciada: ${sesion.usuario_nombre} — Vista ${sesion.rol}`,
+          'success'
+        );
+      }
       this.mostrarPanelOperativo();
     } catch (err) {
       this.notify(err.message || 'Usuario o contraseña incorrectos.', 'error');
+    }
+  }
+
+  mostrarPantallaBloqueadaPorPago(session) {
+    const orgNombre = session.organizacion_nombre || 'Tu Estética';
+    const planNombre = session.organizacion_plan || 'Pro';
+
+    document.title = `Cuenta Bloqueada — ${orgNombre} | furgo.mx`;
+    document.getElementById('login-screen')?.classList.add('hidden');
+    document.getElementById('app-shell')?.classList.add('hidden');
+    document.getElementById('suspended-screen')?.classList.remove('hidden');
+
+    const metaEl = document.getElementById('suspended-org-meta');
+    const orgNameEl = document.getElementById('suspended-org-nombre');
+    const mailLink = document.getElementById('btn-suspended-regularizar-pago');
+    const btnBypass = document.getElementById('btn-suspended-superadmin-bypass');
+
+    if (metaEl) metaEl.textContent = `${orgNombre} · Plan ${planNombre}`;
+    if (orgNameEl) orgNameEl.textContent = orgNombre;
+    if (mailLink) {
+      const subject = encodeURIComponent(`Regularización de pago furgo.mx — ${orgNombre}`);
+      const body = encodeURIComponent(
+        `Hola equipo de furgo.mx,\n\nNecesito regularizar el pago de la cuenta "${orgNombre}" (Plan ${planNombre}) para reactivar mi acceso.\n\nGracias.`
+      );
+      mailLink.href = `mailto:hola@furgo.mx?subject=${subject}&body=${body}`;
+    }
+    if (btnBypass) {
+      btnBypass.classList.toggle('hidden', !this.session.isSuperAdminImpersonating());
     }
   }
 
@@ -152,11 +213,20 @@ export class App {
     const s = this.session.getSession();
     if (!s) return;
 
+    this.actualizarBannerImpersonate();
+
+    // Si la cuenta está suspendida por falta de pago, mostrar pantalla dedicada de bloqueo
+    if (this.session.isCuentaBloqueada() && !this._superAdminBypassSuspended) {
+      this.mostrarPantallaBloqueadaPorPago(s);
+      return;
+    }
+
     document.title = s.organizacion_nombre
       ? `${s.organizacion_nombre} — furgo.mx`
       : 'furgo.mx — Panel Operativo Multi-Sucursal';
 
     document.getElementById('login-screen')?.classList.add('hidden');
+    document.getElementById('suspended-screen')?.classList.add('hidden');
     document.getElementById('app-shell')?.classList.remove('hidden');
 
     const setText = (id, val) => {
@@ -179,7 +249,6 @@ export class App {
         : '--:--'
     );
 
-    this.actualizarBannerImpersonate();
     this.renderBotonesImpersonatePerfiles();
     this.actualizarVisibilidadAutorizaciones();
 
@@ -208,6 +277,7 @@ export class App {
 
     const isImp = this.session.isImpersonating();
     const isSuperAdminImp = this.session.isSuperAdminImpersonating();
+    const esBloqueada = this.session.isCuentaBloqueada();
     const mostrarBanner = isImp || isSuperAdminImp;
 
     if (banner) {
@@ -230,7 +300,12 @@ export class App {
       if (orgWrapEl && orgNameEl) {
         orgWrapEl.classList.toggle('hidden', !isSuperAdminImp);
         if (isSuperAdminImp) {
-          orgNameEl.textContent = `${s.organizacion_nombre || 'Empresa'} · ${s.organizacion_plan || 'Pro'}`;
+          orgNameEl.textContent = esBloqueada
+            ? `${s.organizacion_nombre || 'Empresa'} · SUSPENDIDA (FALTA DE PAGO)`
+            : `${s.organizacion_nombre || 'Empresa'} · ${s.organizacion_plan || 'Pro'}`;
+          orgWrapEl.className = esBloqueada
+            ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/35 border border-rose-300/60 text-rose-100 font-extrabold text-[11px]'
+            : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-100 font-extrabold text-[11px]';
         }
       }
       if (targetNameEl) targetNameEl.textContent = s.usuario_nombre;

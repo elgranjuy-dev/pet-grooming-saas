@@ -117,6 +117,73 @@
   </div>
 
   <!-- =====================================================================
+       PANTALLA: CUENTA BLOQUEADA POR FALTA DE PAGO
+  ====================================================================== -->
+  <section id="suspended-screen" class="hidden flex-1 min-h-0 overflow-y-auto flex items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-rose-950 p-4">
+    <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-rose-200 overflow-hidden my-auto">
+      <div class="bg-gradient-to-r from-rose-600 via-rose-700 to-red-700 p-6 text-white text-center space-y-2">
+        <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur border border-white/25 flex items-center justify-center mx-auto text-2xl shadow-lg">
+          <i class="fa-solid fa-credit-card"></i>
+        </div>
+        <span class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-black/25 text-rose-100 text-[10px] font-extrabold uppercase tracking-widest">
+          <i class="fa-solid fa-lock text-[9px]"></i> Acceso Restringido · Falta de Pago
+        </span>
+        <h1 class="text-xl font-extrabold tracking-tight">Cuenta bloqueada por falta de pago</h1>
+        <p id="suspended-org-meta" class="text-xs text-rose-100 font-semibold">Organización · Plan</p>
+      </div>
+
+      <div class="p-6 space-y-4 text-xs text-slate-600">
+        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-1.5">
+          <p class="font-extrabold text-sm flex items-center gap-2">
+            <i class="fa-solid fa-circle-exclamation text-rose-600"></i>
+            <span>Tu suscripción en furgo.mx tiene un pago pendiente</span>
+          </p>
+          <p class="leading-relaxed text-rose-800">
+            El acceso operativo de <strong id="suspended-org-nombre">tu estética</strong> ha sido suspendido temporalmente por falta de pago.
+            No te preocupes: <strong>tus clientes, mascotas, expedientes e historial de citas están 100% respaldados</strong> y volverán a estar disponibles en cuanto regularices tu suscripción.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="font-extrabold text-slate-800"><i class="fa-solid fa-shield-heart text-emerald-600 mr-1.5"></i>Datos seguros</p>
+            <p class="text-slate-500 mt-0.5">Ningún expediente ni registro se elimina durante la suspensión.</p>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <p class="font-extrabold text-slate-800"><i class="fa-solid fa-bolt text-blue-600 mr-1.5"></i>Reactivación inmediata</p>
+            <p class="text-slate-500 mt-0.5">Al confirmar tu pago, tu cuenta se reactiva al instante.</p>
+          </div>
+        </div>
+
+        <div class="space-y-2 pt-1">
+          <a id="btn-suspended-regularizar-pago" href="mailto:hola@furgo.mx?subject=Regularizaci%C3%B3n%20de%20pago%20furgo.mx"
+            class="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-envelope-open-text"></i>
+            <span>Regularizar Pago / Contactar a furgo.mx</span>
+          </a>
+
+          <button id="btn-suspended-superadmin-bypass" type="button"
+            class="hidden w-full py-2.5 px-4 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300 font-extrabold text-xs transition flex items-center justify-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-crown"></i>
+            <span>Inspeccionar panel operativo (solo Super Admin)</span>
+          </button>
+
+          <button id="btn-suspended-logout" type="button"
+            class="w-full py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center justify-center gap-2 cursor-pointer">
+            <i class="fa-solid fa-right-from-bracket"></i>
+            <span>Cerrar Sesión</span>
+          </button>
+        </div>
+      </div>
+
+      <footer class="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+        <span>Soporte de facturación: <strong class="text-slate-700">hola@furgo.mx</strong></span>
+        <strong class="text-blue-700">furgo.mx</strong>
+      </footer>
+    </div>
+  </section>
+
+  <!-- =====================================================================
        SHELL PRINCIPAL DEL SISTEMA OPERATIVO (100vh sin desbordamiento)
   ====================================================================== -->
   <div id="app-shell" class="hidden flex-1 min-h-0 w-screen overflow-hidden flex bg-slate-50">
@@ -2185,6 +2252,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.8"></script>
+  <script type="module" src="./js/App.js?v=0.9.9"></script>
 </body>
 </html>
