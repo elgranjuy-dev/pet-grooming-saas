@@ -75,12 +75,28 @@ def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
         assert r_suc.json()["detail"]["recurso"] == "sucursales"
         assert r_suc.json()["detail"]["plan_sugerido"] == "Enterprise"
 
-        # Escenario 4: Guau & Espuma Boutique (Suspendida) -> bloquea login SaaS con 403
+        # Escenario 4: Guau & Espuma Boutique (Suspendida) -> permite entrar pero devuelve cuenta_bloqueada=True por falta de pago
         r_login = client.post(
             "/api/saas/login",
             json={"email": "guau.espuma@demo.furgo.mx", "password": "furgo2026"},
         )
-        assert r_login.status_code == 403
+        assert r_login.status_code == 200
+        assert r_login.json()["cuenta_bloqueada"] is True
+        assert r_login.json()["motivo_bloqueo"] == "Falta de pago"
+
+        r_tenant_login = client.post(
+            "/api/auth/login-tenant",
+            json={"usuario": "guau.espuma@demo.furgo.mx", "password": "furgo2026"},
+        )
+        assert r_tenant_login.status_code == 200
+        assert r_tenant_login.json()["cuenta_bloqueada"] is True
+        assert r_tenant_login.json()["motivo_bloqueo"] == "Falta de pago"
+
+        guau = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Guau & Espuma Boutique")
+        r_imp_susp = client.post(f"/api/superadmin/organizaciones/{guau['id']}/impersonate")
+        assert r_imp_susp.status_code == 200
+        assert r_imp_susp.json()["cuenta_bloqueada"] is True
+        assert r_imp_susp.json()["motivo_bloqueo"] == "Falta de pago"
     finally:
         app.dependency_overrides.clear()
 

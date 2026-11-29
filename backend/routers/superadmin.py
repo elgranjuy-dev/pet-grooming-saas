@@ -688,6 +688,10 @@ def impersonate_organizacion_superadmin(
         }
 
     plan_nombre = org.get("plan_nombre") or org.get("plan") or "Pro"
+    estado_org = str(org.get("estado_suscripcion") or org.get("estado") or "Activa").strip()
+    cuenta_bloqueada = estado_org.lower() != "activa"
+    motivo_bloqueo = "Falta de pago" if cuenta_bloqueada else None
+
     try:
         jwt_token = SecurityManager.generar_jwt_organizacion(str(org["id"]), str(plan_nombre))
     except Exception:
@@ -712,8 +716,14 @@ def impersonate_organizacion_superadmin(
         "ok": True,
         "superadmin_impersonating": True,
         "token": jwt_token,
+        "estado": estado_org,
+        "cuenta_bloqueada": cuenta_bloqueada,
+        "motivo_bloqueo": motivo_bloqueo,
         "organizacion": {
             **org_clean,
+            "estado": estado_org,
+            "cuenta_bloqueada": cuenta_bloqueada,
+            "motivo_bloqueo": motivo_bloqueo,
             "plan_nombre": plan_nombre,
             "subdominio": subdominio_slug,
             "sucursales": sucs,

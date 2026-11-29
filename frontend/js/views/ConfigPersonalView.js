@@ -236,16 +236,42 @@ export class ConfigPersonalView {
 
     const formPersonal = document.getElementById('form-crear-personal');
     if (formPersonal) {
-      formPersonal.addEventListener('submit', (e) => {
+      const btnSubmitPersonal = formPersonal.querySelector('button[type="submit"]');
+      if (btnSubmitPersonal) {
+        btnSubmitPersonal.addEventListener('click', async (e) => {
+          if (this.cuotasActuales?.usuarios?.excedido && window.furgoApp?.upgradeModal) {
+            e.preventDefault();
+            await window.furgoApp.upgradeModal.verificarCuotaAntesDeAlta('usuarios');
+          }
+        });
+      }
+      formPersonal.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (window.furgoApp?.upgradeModal) {
+          const permitido = await window.furgoApp.upgradeModal.verificarCuotaAntesDeAlta('usuarios');
+          if (!permitido) return;
+        }
         this.crearPersonal();
       });
     }
 
     const formSucursal = document.getElementById('form-crear-sucursal');
     if (formSucursal) {
-      formSucursal.addEventListener('submit', (e) => {
+      const btnSubmitSuc = formSucursal.querySelector('button[type="submit"]');
+      if (btnSubmitSuc) {
+        btnSubmitSuc.addEventListener('click', async (e) => {
+          if (this.cuotasActuales?.sucursales?.excedido && window.furgoApp?.upgradeModal) {
+            e.preventDefault();
+            await window.furgoApp.upgradeModal.verificarCuotaAntesDeAlta('sucursales');
+          }
+        });
+      }
+      formSucursal.addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (window.furgoApp?.upgradeModal) {
+          const permitido = await window.furgoApp.upgradeModal.verificarCuotaAntesDeAlta('sucursales');
+          if (!permitido) return;
+        }
         this.crearSucursal();
       });
     }
@@ -622,6 +648,7 @@ export class ConfigPersonalView {
     try {
       const resumen = await this.api.get('/cuotas');
       const cuotas = resumen?.cuotas || {};
+      this.cuotasActuales = cuotas;
       const badgeUsr = document.getElementById('cfg-cuota-usuarios-badge');
       const badgeSuc = document.getElementById('cfg-cuota-sucursales-badge');
       const planLabel = document.getElementById('sidebar-plan-nombre');

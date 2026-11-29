@@ -151,6 +151,67 @@ export class UpgradePlanModal {
     modal.classList.remove('hidden');
   }
 
+  async verificarCuotaAntesDeAlta(recurso) {
+    try {
+      const resumen = await this.api.get('/cuotas');
+      const info = resumen?.cuotas?.[recurso];
+      if (!info || !info.excedido) {
+        return true;
+      }
+
+      const planActual = resumen.plan_actual || 'Básico';
+      const orden = ['Freemium', 'Básico', 'Pro', 'Enterprise'];
+      const planes = resumen.planes_disponibles || UpgradePlanModal.DEFAULT_PLANES;
+      const campoMax =
+        recurso === 'sucursales'
+          ? 'max_sucursales'
+          : recurso === 'usuarios'
+          ? 'max_usuarios'
+          : 'max_clientes';
+      const idxActual = orden.indexOf(planActual);
+      const candidatos = idxActual >= 0 ? orden.slice(idxActual + 1) : [];
+      let planSugerido = resumen.plan_sugerido || null;
+      for (const pName of candidatos) {
+        const pObj = planes.find((x) => x.nombre === pName);
+        if (pObj && Number(pObj[campoMax] || 0) > Number(info.usados || 0)) {
+          planSugerido = pName;
+          break;
+        }
+      }
+
+      const etiqueta =
+        recurso === 'sucursales'
+          ? 'sucursales'
+          : recurso === 'usuarios'
+          ? 'colaboradores'
+          : 'clientes';
+      const invitacion = planSugerido
+        ? `Pasa al siguiente nivel (Plan ${planSugerido}) para seguir creciendo sin interrupciones.`
+        : 'Contáctanos para ampliar tu capacidad a la medida.';
+
+      this.openFromQuotaError({
+        code: 'QUOTA_EXCEEDED',
+        recurso,
+        recurso_label: info.label || etiqueta,
+        organizacion_nombre: resumen.organizacion_nombre,
+        plan_actual: planActual,
+        plan_sugerido: planSugerido,
+        usados: info.usados,
+        limite: info.limite,
+        message: `Llegaste al límite de ${info.limite} ${etiqueta} incluidos en tu plan ${planActual} (${info.usados}/${info.limite}). ${invitacion}`,
+        cuotas_actuales: resumen.cuotas,
+        planes_disponibles: planes.map((p) => ({
+          ...p,
+          es_recomendado: Boolean(planSugerido && p.nombre === planSugerido),
+        })),
+      });
+      return false;
+    } catch (_) {
+      // Si falla la pre-consulta, el backend seguirá validando con HTTP 403 al enviar
+      return true;
+    }
+  }
+
   escapeHtml(str) {
     return String(str ?? '')
       .replace(/&/g, '&amp;')
