@@ -305,24 +305,24 @@ export class UpgradePlanModal {
             const enLimite = Boolean(data.excedido || pct >= 100);
             const cercaLimite = !enLimite && pct >= 80;
             const barColor = enLimite
-              ? 'bg-rose-600'
-              : cercaLimite
               ? 'bg-amber-500'
+              : cercaLimite
+              ? 'bg-amber-400'
               : 'bg-blue-600';
             const cardBorder = esBloqueado
-              ? 'border-rose-400 bg-rose-50/70 ring-2 ring-rose-200'
+              ? 'border-amber-400 bg-amber-50/70 ring-2 ring-amber-200'
               : enLimite
-              ? 'border-rose-200 bg-rose-50/40'
+              ? 'border-amber-200 bg-amber-50/40'
               : 'border-slate-200 bg-slate-50/70';
 
             return `
               <div class="p-3 rounded-xl border ${cardBorder} space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
                   <span class="font-extrabold text-slate-700 flex items-center gap-1.5">
-                    <i class="fa-solid ${icon} ${enLimite ? 'text-rose-600' : 'text-blue-600'} text-[11px]"></i>
+                    <i class="fa-solid ${icon} ${enLimite ? 'text-amber-600' : 'text-blue-600'} text-[11px]"></i>
                     ${title}
                   </span>
-                  <span class="font-mono font-black ${enLimite ? 'text-rose-700' : 'text-slate-900'} text-[11px]">
+                  <span class="font-mono font-black ${enLimite ? 'text-amber-800' : 'text-slate-900'} text-[11px]">
                     ${Number(data.usados).toLocaleString('es-MX')} / ${Number(data.limite).toLocaleString('es-MX')}
                   </span>
                 </div>
@@ -330,8 +330,8 @@ export class UpgradePlanModal {
                   <div class="h-full rounded-full transition-all duration-300 ${barColor}" style="width: ${pct}%"></div>
                 </div>
                 <div class="flex items-center justify-between text-[10px]">
-                  <span class="${enLimite ? 'text-rose-600 font-bold' : 'text-slate-500'}">
-                    ${enLimite ? 'Límite alcanzado' : `${Number(data.disponibles).toLocaleString('es-MX')} disponibles`}
+                  <span class="${enLimite ? 'text-amber-700 font-bold' : 'text-slate-500'}">
+                    ${enLimite ? 'Límite de tu plan actual' : `${Number(data.disponibles).toLocaleString('es-MX')} disponibles`}
                   </span>
                   <span class="font-bold text-slate-500">${pct}%</span>
                 </div>

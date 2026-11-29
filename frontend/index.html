@@ -119,27 +119,27 @@
   <!-- =====================================================================
        PANTALLA: CUENTA BLOQUEADA POR FALTA DE PAGO
   ====================================================================== -->
-  <section id="suspended-screen" class="hidden flex-1 min-h-0 overflow-y-auto flex items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-rose-950 p-4">
-    <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-rose-200 overflow-hidden my-auto">
-      <div class="bg-gradient-to-r from-rose-600 via-rose-700 to-red-700 p-6 text-white text-center space-y-2">
-        <div class="w-14 h-14 rounded-2xl bg-white/15 backdrop-blur border border-white/25 flex items-center justify-center mx-auto text-2xl shadow-lg">
+  <section id="suspended-screen" class="hidden flex-1 min-h-0 overflow-y-auto flex items-center justify-center bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 p-4">
+    <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
+      <div class="bg-gradient-to-r from-slate-900 via-blue-950 to-indigo-950 p-6 text-white text-center space-y-2">
+        <div class="w-14 h-14 rounded-2xl bg-white/10 backdrop-blur border border-white/20 text-amber-300 flex items-center justify-center mx-auto text-2xl shadow-lg">
           <i class="fa-solid fa-credit-card"></i>
         </div>
-        <span class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-black/25 text-rose-100 text-[10px] font-extrabold uppercase tracking-widest">
-          <i class="fa-solid fa-lock text-[9px]"></i> Acceso Restringido · Falta de Pago
+        <span class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/35 text-amber-200 text-[10px] font-extrabold uppercase tracking-widest">
+          <i class="fa-solid fa-lock text-[9px]"></i> Acceso Pausado · Pago Pendiente
         </span>
         <h1 class="text-xl font-extrabold tracking-tight">Cuenta bloqueada por falta de pago</h1>
-        <p id="suspended-org-meta" class="text-xs text-rose-100 font-semibold">Organización · Plan</p>
+        <p id="suspended-org-meta" class="text-xs text-blue-200 font-semibold">Organización · Plan</p>
       </div>
 
       <div class="p-6 space-y-4 text-xs text-slate-600">
-        <div class="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 space-y-1.5">
-          <p class="font-extrabold text-sm flex items-center gap-2">
-            <i class="fa-solid fa-circle-exclamation text-rose-600"></i>
+        <div class="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-slate-800 space-y-1.5">
+          <p class="font-extrabold text-sm text-slate-900 flex items-center gap-2">
+            <i class="fa-solid fa-circle-info text-amber-600"></i>
             <span>Tu suscripción en furgo.mx tiene un pago pendiente</span>
           </p>
-          <p class="leading-relaxed text-rose-800">
-            El acceso operativo de <strong id="suspended-org-nombre">tu estética</strong> ha sido suspendido temporalmente por falta de pago.
+          <p class="leading-relaxed text-slate-700">
+            El acceso operativo de <strong id="suspended-org-nombre">tu estética</strong> ha sido pausado temporalmente por falta de pago.
             No te preocupes: <strong>tus clientes, mascotas, expedientes e historial de citas están 100% respaldados</strong> y volverán a estar disponibles en cuanto regularices tu suscripción.
           </p>
         </div>
@@ -147,7 +147,7 @@
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
             <p class="font-extrabold text-slate-800"><i class="fa-solid fa-shield-heart text-emerald-600 mr-1.5"></i>Datos seguros</p>
-            <p class="text-slate-500 mt-0.5">Ningún expediente ni registro se elimina durante la suspensión.</p>
+            <p class="text-slate-500 mt-0.5">Ningún expediente ni registro se elimina durante la pausa.</p>
           </div>
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
             <p class="font-extrabold text-slate-800"><i class="fa-solid fa-bolt text-blue-600 mr-1.5"></i>Reactivación inmediata</p>
@@ -157,7 +157,7 @@
 
         <div class="space-y-2 pt-1">
           <a id="btn-suspended-regularizar-pago" href="mailto:hola@furgo.mx?subject=Regularizaci%C3%B3n%20de%20pago%20furgo.mx"
-            class="w-full py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-lg shadow-rose-600/25 transition flex items-center justify-center gap-2">
+            class="w-full py-3 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2">
             <i class="fa-solid fa-envelope-open-text"></i>
             <span>Regularizar Pago / Contactar a furgo.mx</span>
           </a>
@@ -2055,25 +2055,25 @@
 
       <!-- Cuerpo del modal -->
       <div class="p-5 space-y-4 text-xs max-h-[80vh] overflow-y-auto">
-        <!-- Alerta de bloqueo HTTP 403 QUOTA_EXCEEDED -->
-        <div id="upgrade-modal-alerta-bloqueo" class="hidden p-3.5 rounded-2xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <!-- Invitación de actualización por límite del plan -->
+        <div id="upgrade-modal-alerta-bloqueo" class="hidden p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex items-start gap-2.5">
-            <div class="w-8 h-8 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
-              <i class="fa-solid fa-triangle-exclamation text-xs"></i>
+            <div class="w-8 h-8 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-rocket text-xs"></i>
             </div>
             <div>
               <div class="flex flex-wrap items-center gap-2">
-                <span class="font-extrabold text-rose-900">Alta bloqueada por cuota del plan</span>
+                <span class="font-extrabold text-slate-900">¡Tu negocio está creciendo! Es momento de subir de nivel</span>
                 <span id="upgrade-modal-alerta-recurso"
-                  class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[10px] font-extrabold uppercase">
+                  class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-extrabold uppercase">
                   Recurso
                 </span>
               </div>
-              <p id="upgrade-modal-alerta-mensaje" class="text-rose-800 mt-0.5 leading-snug"></p>
+              <p id="upgrade-modal-alerta-mensaje" class="text-slate-700 mt-0.5 leading-snug"></p>
             </div>
           </div>
           <span id="upgrade-modal-alerta-contador"
-            class="px-3 py-1 rounded-xl bg-white border border-rose-200 font-mono font-black text-rose-700 text-[11px] shrink-0 self-start sm:self-center">
+            class="px-3 py-1 rounded-xl bg-white border border-amber-200 font-mono font-black text-amber-800 text-[11px] shrink-0 self-start sm:self-center">
             100%
           </span>
         </div>
@@ -2252,6 +2252,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.9"></script>
+  <script type="module" src="./js/App.js?v=0.9.10"></script>
 </body>
 </html>
