@@ -1,0 +1,93 @@
+import os
+
+from fastapi.testclient import TestClient
+
+os.environ.setdefault("JWT_SECRET_KEY", "test-secret-furgo-seed-2026")
+
+from backend.core.database import get_db
+from backend.main import app
+from backend.scripts.seed_demo_tenants import DEMO_TENANTS, generar_sql_seed, seed_demo_tenants
+from backend.tests.test_cuotas import FakeSupabaseClient
+
+
+def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
+    db = FakeSupabaseClient()
+    app.dependency_overrides[get_db] = lambda: db
+
+    try:
+        res1 = seed_demo_tenants(db)
+        assert len(res1["creadas"]) == 10
+        assert res1["omitidas"] == []
+        assert res1["totales"]["organizaciones"] == 10
+        assert res1["totales"]["sucursales"] == 20
+        assert res1["totales"]["usuarios"] == 44
+        assert res1["totales"]["clientes"] == 47
+        assert res1["totales"]["mascotas"] == 54
+
+        # Verificar cobertura de los 4 planes y ambos estados
+        planes = {o["plan"] for o in db.tables["organizaciones"]}
+        estados = {o["estado"] for o in db.tables["organizaciones"]}
+        assert planes == {"Freemium", "Básico", "Pro", "Enterprise"}
+        assert estados == {"Activa", "Suspendida"}
+
+        # Idempotencia: segunda corrida no duplica nada
+        res2 = seed_demo_tenants(db)
+        assert len(res2["creadas"]) == 0
+        assert len(res2["omitidas"]) == 10
+        assert len(db.tables["organizaciones"]) == 10
+
+        client = TestClient(app)
+
+        # Escenario 1: Huellitas del Barrio (Freemium 5/5 clientes) -> 403 QUOTA_EXCEEDED -> recomienda Básico
+        huellitas = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Huellitas del Barrio")
+        r_cli = client.post(
+            "/api/clientes",
+            headers={"X-Organizacion-Id": huellitas["id"]},
+            json={"nombre": "Cliente Extra", "telefono": "5500009999"},
+        )
+        assert r_cli.status_code == 403
+        assert r_cli.json()["detail"]["code"] == "QUOTA_EXCEEDED"
+        assert r_cli.json()["detail"]["recurso"] == "clientes"
+        assert r_cli.json()["detail"]["plan_sugerido"] == "Básico"
+
+        # Escenario 2: Patitas Express CDMX (Freemium 2/2 usuarios) -> 403 QUOTA_EXCEEDED -> recomienda Básico
+        patitas = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Patitas Express CDMX")
+        suc_patitas = next(s for s in db.tables["sucursales"] if s["organizacion_id"] == patitas["id"])
+        r_usr = client.post(
+            "/api/personal",
+            headers={"X-Organizacion-Id": patitas["id"], "X-Sucursal-Id": suc_patitas["id"]},
+            json={"nombre": "Extra Estilista", "rol": "Estilista", "pin": "9999"},
+        )
+        assert r_usr.status_code == 403
+        assert r_usr.json()["detail"]["code"] == "QUOTA_EXCEEDED"
+        assert r_usr.json()["detail"]["recurso"] == "usuarios"
+        assert r_usr.json()["detail"]["plan_sugerido"] == "Básico"
+
+        # Escenario 3: Peludos Royal Mérida (Pro 5/5 sucursales) -> 403 QUOTA_EXCEEDED -> recomienda Enterprise
+        peludos = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Peludos Royal Mérida")
+        r_suc = client.post(
+            "/api/sucursales",
+            headers={"X-Organizacion-Id": peludos["id"]},
+            json={"nombre": "Sucursal 6 Norte", "direccion": "Mérida"},
+        )
+        assert r_suc.status_code == 403
+        assert r_suc.json()["detail"]["code"] == "QUOTA_EXCEEDED"
+        assert r_suc.json()["detail"]["recurso"] == "sucursales"
+        assert r_suc.json()["detail"]["plan_sugerido"] == "Enterprise"
+
+        # Escenario 4: Guau & Espuma Boutique (Suspendida) -> bloquea login SaaS con 403
+        r_login = client.post(
+            "/api/saas/login",
+            json={"email": "guau.espuma@demo.furgo.mx", "password": "furgo2026"},
+        )
+        assert r_login.status_code == 403
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_generar_sql_seed_incluye_las_10_empresas():
+    sql = generar_sql_seed()
+    assert "BEGIN;" in sql and "COMMIT;" in sql
+    for tenant in DEMO_TENANTS:
+        assert tenant["email_propietario"] in sql
+        assert tenant["nombre"] in sql
