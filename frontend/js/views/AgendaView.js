@@ -943,33 +943,74 @@ export class AgendaView {
     }
   }
 
-  async cancelarCitaConAviso(citaId) {
+  async cancelarCitaConAviso(citaId, authPayload = null) {
     if (!citaId) return;
-    const confirmar = window.confirm(
-      '¿Cancelar esta cita con aviso anticipado?\nSe liberará el espacio del horario y no se marcará como inasistencia (No Asistió).'
-    );
-    if (!confirmar) return;
+    if (!authPayload) {
+      const confirmar = window.confirm(
+        '¿Cancelar esta cita con aviso anticipado?\nSe liberará el espacio del horario y no se marcará como inasistencia (No Asistió).'
+      );
+      if (!confirmar) return;
+    }
 
     try {
       this.citaEligiendoPagoId = null;
       await this.api.put(`/citas/${citaId}`, {
         estado: 'Cancelada',
         etapa_estancia: 'Cancelada',
+        ...(authPayload || {}),
       });
       this.notify('Cita cancelada con aviso. Se liberó el bloque horario.', 'info');
       await this._sincronizarVistasDependientes();
     } catch (err) {
+      if (
+        err.code === 'SUPERVISOR_AUTH_REQUIRED' &&
+        !authPayload &&
+        window.furgoApp &&
+        typeof window.furgoApp.solicitarAutorizacionSupervisor === 'function'
+      ) {
+        const cita = (this.citas || []).find((c) => c.id === citaId);
+        const resumen = cita
+          ? `${cita.mascota_nombre || 'Mascota'} · ${cita.servicio || 'Servicio'} · $${Number(cita.precio || 0).toFixed(2)}`
+          : `Cita #${citaId}`;
+        window.furgoApp.solicitarAutorizacionSupervisor({
+          accion: 'cancelar_cita',
+          recursoId: citaId,
+          descripcion: `Cancelar cita: ${resumen}`,
+          resumen,
+          onPinSubmit: async (pin) => {
+            await this.api.put(`/citas/${citaId}`, {
+              estado: 'Cancelada',
+              etapa_estancia: 'Cancelada',
+              supervisor_pin: pin,
+            });
+            this.notify('Cita cancelada con autorización de Supervisor.', 'success');
+            await this._sincronizarVistasDependientes();
+          },
+          onRemoteApproved: async (solicitud, yaEjecutada) => {
+            if (!yaEjecutada) {
+              await this.api.put(`/citas/${citaId}`, {
+                estado: 'Cancelada',
+                etapa_estancia: 'Cancelada',
+                autorizacion_id: solicitud.id,
+              });
+            }
+            await this._sincronizarVistasDependientes();
+          },
+        });
+        return;
+      }
       this.notify(`Error al cancelar cita: ${err.message}`, 'error');
     }
   }
 
-  async marcarAsistioCita(citaId, metodoPago, monto) {
+  async marcarAsistioCita(citaId, metodoPago, monto, authPayload = null) {
     if (!citaId) return;
     try {
       this.citaEligiendoPagoId = null;
       await this.api.post(`/citas/${citaId}/completar`, {
         metodo_pago: metodoPago,
         monto: Number(monto || 0),
+        ...(authPayload || {}),
       });
       this.notify(
         `Cita marcada como Asistió ($${Number(monto || 0).toFixed(2)} en ${metodoPago}). Balance y lealtad actualizados.`,
@@ -977,21 +1018,89 @@ export class AgendaView {
       );
       await this._sincronizarVistasDependientes();
     } catch (err) {
+      if (
+        err.code === 'SUPERVISOR_AUTH_REQUIRED' &&
+        !authPayload &&
+        window.furgoApp &&
+        typeof window.furgoApp.solicitarAutorizacionSupervisor === 'function'
+      ) {
+        const cita = (this.citas || []).find((c) => c.id === citaId);
+        const resumen = cita
+          ? `${cita.mascota_nombre || 'Mascota'} · Cobro $${Number(monto || 0).toFixed(2)} (precio pactado $${Number(cita.precio || 0).toFixed(2)})`
+          : `Descuento en cita #${citaId}`;
+        window.furgoApp.solicitarAutorizacionSupervisor({
+          accion: 'editar_precio_cita',
+          recursoId: citaId,
+          descripcion: `Autorizar descuento: ${resumen}`,
+          resumen,
+          onPinSubmit: async (pin) => {
+            await this.api.post(`/citas/${citaId}/completar`, {
+              metodo_pago: metodoPago,
+              monto: Number(monto || 0),
+              supervisor_pin: pin,
+            });
+            this.notify('Cobro con descuento autorizado por Supervisor.', 'success');
+            await this._sincronizarVistasDependientes();
+          },
+          onRemoteApproved: async (solicitud) => {
+            await this.api.post(`/citas/${citaId}/completar`, {
+              metodo_pago: metodoPago,
+              monto: Number(monto || 0),
+              autorizacion_id: solicitud.id,
+            });
+            await this._sincronizarVistasDependientes();
+          },
+        });
+        return;
+      }
       this.notify(`Error al registrar asistencia: ${err.message}`, 'error');
     }
   }
 
-  async marcarNoAsistioCita(citaId) {
+  async marcarNoAsistioCita(citaId, authPayload = null) {
     if (!citaId) return;
     try {
       this.citaEligiendoPagoId = null;
-      await this.api.post(`/citas/${citaId}/no-asistio`, {});
+      await this.api.post(`/citas/${citaId}/no-asistio`, authPayload || {});
       this.notify(
         'Cita marcada como No Asistió. Se actualizó la disponibilidad, lealtad y corte del día.',
         'info'
       );
       await this._sincronizarVistasDependientes();
     } catch (err) {
+      if (
+        err.code === 'SUPERVISOR_AUTH_REQUIRED' &&
+        !authPayload &&
+        window.furgoApp &&
+        typeof window.furgoApp.solicitarAutorizacionSupervisor === 'function'
+      ) {
+        const cita = (this.citas || []).find((c) => c.id === citaId);
+        const resumen = cita
+          ? `${cita.mascota_nombre || 'Mascota'} · ${cita.servicio || 'Servicio'} · Revertir cobro $${Number(cita.precio || 0).toFixed(2)}`
+          : `Revertir cobro de cita #${citaId}`;
+        window.furgoApp.solicitarAutorizacionSupervisor({
+          accion: 'revertir_cobro_cita',
+          recursoId: citaId,
+          descripcion: `Marcar No Asistió y revertir cobro: ${resumen}`,
+          resumen,
+          onPinSubmit: async (pin) => {
+            await this.api.post(`/citas/${citaId}/no-asistio`, {
+              supervisor_pin: pin,
+            });
+            this.notify('Reversión autorizada por Supervisor.', 'success');
+            await this._sincronizarVistasDependientes();
+          },
+          onRemoteApproved: async (solicitud, yaEjecutada) => {
+            if (!yaEjecutada) {
+              await this.api.post(`/citas/${citaId}/no-asistio`, {
+                autorizacion_id: solicitud.id,
+              });
+            }
+            await this._sincronizarVistasDependientes();
+          },
+        });
+        return;
+      }
       this.notify(`Error al marcar No Asistió: ${err.message}`, 'error');
     }
   }

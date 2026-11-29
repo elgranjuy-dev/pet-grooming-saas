@@ -1,4 +1,5 @@
 import hashlib
+import hmac
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -18,8 +19,10 @@ class SecurityManager:
     RECEPCIONISTA_PREFIX = "REC::"
     CUSTOM_ROL_PREFIX = "ROL::"
     ROLES_DB_NATIVOS = {"Dueño", "Administrador", "Cajero", "Estilista"}
+    ROLES_SUPERVISOR = {"dueño", "administrador"}
     JWT_ALGORITHM = "HS256"
     JWT_EXPIRATION_HOURS = 24
+    JWT_IMPERSONATE_EXPIRATION_MINUTES = 30
 
     @staticmethod
     def _get_jwt_secret() -> str:
@@ -44,6 +47,7 @@ class SecurityManager:
         """Genera un token JWT (HS256, expiración 24 horas) para la organización autenticada."""
         ahora = datetime.now(timezone.utc)
         payload = {
+            "type": "org",
             "sub": str(org_id),
             "org_id": str(org_id),
             "organizacion_id": str(org_id),
@@ -59,8 +63,66 @@ class SecurityManager:
         return token if isinstance(token, str) else token.decode("utf-8")
 
     @staticmethod
+    def generar_jwt_sesion(
+        org_id: str,
+        sucursal_id: str,
+        usuario_id: str,
+        usuario_nombre: str,
+        rol: str,
+        plan_nombre: str = "Pro",
+        is_impersonating: bool = False,
+        impersonated_by: Optional[Dict[str, Any]] = None,
+        expires_minutes: Optional[int] = None,
+    ) -> Tuple[str, datetime]:
+        """
+        Genera un token JWT HS256 firmado con identidad completa de sesión operativa.
+        Cuando `is_impersonating=True`, emite un token temporal de corta duración
+        (por defecto 30 minutos) que incluye la identidad verificada del administrador original.
+        """
+        ahora = datetime.now(timezone.utc)
+        minutos = (
+            int(expires_minutes)
+            if expires_minutes is not None
+            else (
+                SecurityManager.JWT_IMPERSONATE_EXPIRATION_MINUTES
+                if is_impersonating
+                else SecurityManager.JWT_EXPIRATION_HOURS * 60
+            )
+        )
+        expira_en = ahora + timedelta(minutes=max(1, minutos))
+
+        payload: Dict[str, Any] = {
+            "type": "impersonate" if is_impersonating else "session",
+            "sub": str(usuario_id),
+            "org_id": str(org_id),
+            "organizacion_id": str(org_id),
+            "sucursal_id": str(sucursal_id or ""),
+            "usuario_id": str(usuario_id),
+            "usuario_nombre": str(usuario_nombre or "Colaborador"),
+            "rol": str(rol or "Estilista"),
+            "plan_nombre": str(plan_nombre or "Pro"),
+            "is_impersonating": bool(is_impersonating),
+            "iat": ahora,
+            "exp": expira_en,
+        }
+        if is_impersonating and impersonated_by:
+            payload["impersonated_by"] = {
+                "usuario_id": str(impersonated_by.get("usuario_id") or ""),
+                "usuario_nombre": str(impersonated_by.get("usuario_nombre") or "Administrador"),
+                "rol": str(impersonated_by.get("rol") or "Dueño"),
+            }
+
+        token = jwt.encode(
+            payload,
+            SecurityManager._get_jwt_secret(),
+            algorithm=SecurityManager.JWT_ALGORITHM,
+        )
+        token_str = token if isinstance(token, str) else token.decode("utf-8")
+        return token_str, expira_en
+
+    @staticmethod
     def verificar_jwt_organizacion(token: str) -> Dict[str, Any]:
-        """Verifica la firma HS256 y expiración de un JWT de organización y devuelve su payload."""
+        """Verifica la firma HS256 y expiración de un JWT y devuelve su payload."""
         token_limpio = (token or "").strip()
         if token_limpio.lower().startswith("bearer "):
             token_limpio = token_limpio[7:].strip()
@@ -71,6 +133,52 @@ class SecurityManager:
             SecurityManager._get_jwt_secret(),
             algorithms=[SecurityManager.JWT_ALGORITHM],
         )
+
+    @staticmethod
+    def validar_pin_supervisor(
+        db: Any,
+        org_id: str,
+        pin: str,
+    ) -> Optional[Dict[str, Any]]:
+        """
+        Valida un PIN contra los usuarios activos con rol Dueño o Administrador
+        de la misma organización en `usuarios_crm`.
+        """
+        pin_limpio = str(pin or "").strip()
+        if not pin_limpio or not org_id:
+            return None
+
+        pin_sha256 = SecurityManager.hash_password(pin_limpio)
+        try:
+            res = (
+                db.table("usuarios_crm")
+                .select("*")
+                .eq("organizacion_id", org_id)
+                .eq("activo", True)
+                .execute()
+            )
+            usuarios = res.data or []
+        except Exception:
+            return None
+
+        for raw in usuarios:
+            norm = SecurityManager.normalizar_usuario_crm(raw, ocultar_pin=False)
+            rol_norm = str(norm.get("rol") or "").strip().lower()
+            if rol_norm not in SecurityManager.ROLES_SUPERVISOR:
+                continue
+            pin_guardado = str(norm.get("pin") or "").strip()
+            if not pin_guardado:
+                continue
+            if hmac.compare_digest(pin_guardado, pin_limpio) or hmac.compare_digest(
+                pin_guardado, pin_sha256
+            ):
+                return {
+                    "id": str(norm.get("id") or ""),
+                    "nombre": str(norm.get("nombre") or "Supervisor"),
+                    "rol": str(norm.get("rol") or "Administrador"),
+                    "sucursal_id": norm.get("sucursal_id"),
+                }
+        return None
 
     @staticmethod
     def _limpiar_pin_codificado(raw_pin: str) -> Tuple[Optional[str], str]:

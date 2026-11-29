@@ -154,7 +154,7 @@ export class ApiClient {
         quotaPayload?.error ||
         (typeof data.detail === 'string'
           ? data.detail
-          : detailObj?.message || detailObj?.error) ||
+          : detailObj?.message || detailObj?.detail || detailObj?.error) ||
         data.mensaje ||
         `Error HTTP ${response.status}`;
 
@@ -162,7 +162,8 @@ export class ApiClient {
         typeof rawMessage === 'string' ? rawMessage : JSON.stringify(rawMessage)
       );
       err.status = response.status;
-      err.data = data;
+      err.code = (detailObj && detailObj.code) || data.code || null;
+      err.data = detailObj || data;
 
       if (quotaPayload) {
         err.isQuotaError = true;

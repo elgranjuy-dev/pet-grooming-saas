@@ -1,17 +1,28 @@
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from supabase import Client
 from backend.core.database import get_db
+from backend.core.rbac import (
+    SessionContext,
+    get_current_session,
+    require_activity,
+    require_any_activity,
+    require_supervisor,
+    validar_contexto_payload,
+)
 from backend.core.security import SecurityManager
 from backend.repositories.base import BranchRepository, OrganizationRepository
 from backend.schemas.operativo import (
     AgendaConfigUpdate,
+    AutorizacionResolverRequest,
+    AutorizacionSolicitarRequest,
     CajaManualCreate,
     CheckOutRequest,
     CitaCompletar,
     CitaCreate,
+    CitaNoAsistioRequest,
     CitaUpdate,
     ClienteCreate,
     EscaneoRequest,
@@ -26,7 +37,8 @@ from backend.schemas.operativo import (
     UsuarioCreate,
     UsuarioUpdate,
 )
-from backend.services.cuotas import QuotaService, resolver_organizacion_desde_request
+from backend.services.autorizaciones import AutorizacionesService
+from backend.services.cuotas import QuotaService
 from backend.services.disponibilidad import AvailabilityEngine
 from backend.services.perfiles_permisos import (
     CATALOGO_PERMISOS,
@@ -39,69 +51,102 @@ from backend.services.perfiles_permisos import (
 router = APIRouter(prefix="/api", tags=["Operativo CRM"])
 
 
-def _resolver_contexto(
+def _exigir_autorizacion_supervisor(
     db: Client,
-    organizacion_id: Optional[str] = None,
-    sucursal_id: Optional[str] = None,
-    x_organizacion_id: Optional[str] = None,
-    x_sucursal_id: Optional[str] = None,
-    requiere_sucursal: bool = True,
-    authorization: Optional[str] = None,
-) -> Dict[str, str]:
+    ctx: SessionContext,
+    accion: str,
+    recurso_id: str,
+    supervisor_pin: Optional[str] = None,
+    autorizacion_id: Optional[str] = None,
+    codigo_aprobacion: Optional[str] = None,
+    descripcion_accion: str = "esta acción sensible",
+) -> str:
     """
-    Resuelve organizacion_id y sucursal_id desde query params, body, headers o JWT Bearer.
-    Si no se envían, obtiene la organización/sucursal activa por defecto para facilitar pruebas.
+    Exige autorización de un Dueño o Administrador para acciones críticas ejecutadas por
+    perfiles no-supervisor (como Cajero o Recepcionista).
+    Acepta:
+      1) Sesión activa de Dueño o Administrador.
+      2) PIN válido de un Dueño o Administrador activo de la misma organización.
+      3) Solicitud remota previamente aprobada (`autorizacion_id` o `codigo_aprobacion` OTP).
+    Devuelve una cadena con la trazabilidad de quién autorizó para `bitacora_auditoria`.
     """
-    org_id = resolver_organizacion_desde_request(
-        organizacion_id=organizacion_id,
-        x_organizacion_id=x_organizacion_id,
-        authorization=authorization,
-    )
-    suc_id = sucursal_id or x_sucursal_id
+    if ctx.es_supervisor_efectivo():
+        return f"Autorizado directamente por {ctx.usuario_nombre} ({ctx.rol})"
 
-    if not org_id and suc_id:
-        res = (
-            db.table("sucursales")
-            .select("organizacion_id")
-            .eq("id", suc_id)
-            .limit(1)
-            .execute()
+    if supervisor_pin and str(supervisor_pin).strip():
+        supervisor = SecurityManager.validar_pin_supervisor(
+            db, ctx.organizacion_id, str(supervisor_pin).strip()
         )
-        if res.data:
-            org_id = res.data[0]["organizacion_id"]
+        if supervisor:
+            return f"Autorizado con PIN por {supervisor['nombre']} ({supervisor['rol']})"
 
-    if not org_id:
-        res = (
-            db.table("organizaciones")
-            .select("id")
-            .eq("estado", "Activa")
-            .limit(1)
-            .execute()
+        # También permitir usar el código OTP de 6 dígitos de una autorización remota aprobada
+        aprob_por_otp = AutorizacionesService.consumir_autorizacion_aprobada(
+            db=db,
+            org_id=ctx.organizacion_id,
+            recurso_id=recurso_id,
+            accion=accion,
+            codigo_aprobacion=str(supervisor_pin).strip(),
         )
-        if res.data:
-            org_id = res.data[0]["id"]
+        if aprob_por_otp:
+            return (
+                f"Autorizado vía código remoto por {aprob_por_otp.get('supervisor_nombre')} "
+                f"({aprob_por_otp.get('supervisor_rol')}) [Sol:{aprob_por_otp.get('id')[:8]}]"
+            )
 
-    if not org_id:
+        ctx.registrar_auditoria(
+            db=db,
+            accion="AUTORIZACION_PIN_FALLIDA",
+            detalle=f"PIN/código de supervisor inválido al intentar {accion} en recurso {recurso_id}",
+        )
         raise HTTPException(
-            status_code=400, detail="Se requiere organizacion_id válido."
+            status_code=403,
+            detail={
+                "code": "INVALID_SUPERVISOR_PIN",
+                "accion": accion,
+                "recurso_id": recurso_id,
+                "message": "PIN de supervisor o código de aprobación inválido. Debe corresponder a un Dueño o Administrador activo.",
+            },
         )
 
-    if requiere_sucursal and not suc_id:
-        res = (
-            db.table("sucursales")
-            .select("id")
-            .eq("organizacion_id", org_id)
-            .eq("activa", True)
-            .limit(1)
-            .execute()
+    if autorizacion_id or codigo_aprobacion:
+        aprobada = AutorizacionesService.consumir_autorizacion_aprobada(
+            db=db,
+            org_id=ctx.organizacion_id,
+            recurso_id=recurso_id,
+            accion=accion,
+            autorizacion_id=autorizacion_id,
+            codigo_aprobacion=codigo_aprobacion,
         )
-        if res.data:
-            suc_id = res.data[0]["id"]
+        if aprobada:
+            return (
+                f"Autorizado remotamente por {aprobada.get('supervisor_nombre')} "
+                f"({aprobada.get('supervisor_rol')}) [Sol:{aprobada.get('id')[:8]}]"
+            )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "INVALID_APPROVAL_CODE",
+                "accion": accion,
+                "recurso_id": recurso_id,
+                "message": "La autorización remota no está aprobada, ya fue utilizada o expiró.",
+            },
+        )
 
-    if requiere_sucursal and not suc_id:
-        raise HTTPException(status_code=400, detail="Se requiere sucursal_id válido.")
-
-    return {"organizacion_id": org_id, "sucursal_id": suc_id or ""}
+    ctx.registrar_auditoria(
+        db=db,
+        accion="AUTORIZACION_REQUERIDA",
+        detalle=f"Bloqueado {accion} en recurso {recurso_id} para '{ctx.rol}': requiere PIN o aprobación remota de supervisor",
+    )
+    raise HTTPException(
+        status_code=403,
+        detail={
+            "code": "SUPERVISOR_AUTH_REQUIRED",
+            "accion": accion,
+            "recurso_id": recurso_id,
+            "message": f"Para {descripcion_accion} se requiere PIN de Supervisor (Dueño/Administrador) o solicitar aprobación remota en línea.",
+        },
+    )
 
 
 # -------------------------------------------------------------------------
@@ -109,47 +154,25 @@ def _resolver_contexto(
 # -------------------------------------------------------------------------
 @router.get("/cuotas")
 def obtener_cuotas_organizacion(
-    organizacion_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    authorization: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Devuelve el consumo actual y límites (sucursales, usuarios, clientes) del plan vigente."""
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id=organizacion_id,
-        x_organizacion_id=x_organizacion_id,
-        requiere_sucursal=False,
-        authorization=authorization,
-    )
-    return QuotaService.obtener_resumen_cuotas(db, ctx["organizacion_id"])
+    return QuotaService.obtener_resumen_cuotas(db, ctx.organizacion_id)
 
 
 @router.post("/sucursales")
 def crear_sucursal_organizacion(
     payload: SucursalCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
-    authorization: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_acceso_modulo", "edicion_total")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    Crea una nueva sucursal dentro de la organización aplicando el motor de cuotas
+    Crea una nueva sucursal dentro de la organización aplicando RBAC y el motor de cuotas
     (`max_sucursales` en `organizaciones`). Devuelve HTTP 403 QUOTA_EXCEEDED si excede el plan.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-        requiere_sucursal=False,
-        authorization=authorization,
-    )
-    org_id = ctx["organizacion_id"]
-    suc_actual = ctx.get("sucursal_id") or payload.sucursal_id
+    org_id = ctx.organizacion_id
+    suc_actual = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     # Validar cuota de sucursales (HTTP 403 estructurado QUOTA_EXCEEDED)
     QuotaService.validar_cuota(
@@ -157,8 +180,8 @@ def crear_sucursal_organizacion(
         org_id=org_id,
         recurso="sucursales",
         suc_id=suc_actual,
-        usuario_actual=payload.usuario_actual,
-        rol_actual=payload.rol_actual,
+        usuario_actual=ctx.usuario_nombre,
+        rol_actual=ctx.rol,
     )
 
     suc_res = (
@@ -190,12 +213,9 @@ def crear_sucursal_organizacion(
         except Exception:
             pass
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=nueva_suc_id or suc_actual,
-        usuario=payload.usuario_actual or "Administrador",
-        rol=payload.rol_actual or "Dueño",
+        sucursal_id=nueva_suc_id or suc_actual,
         accion="ALTA_SUCURSAL",
         detalle=f"Nueva sucursal creada: {nueva_sucursal.get('nombre')}",
     )
@@ -212,16 +232,10 @@ def crear_sucursal_organizacion(
 @router.get("/dashboard")
 def obtener_dashboard(
     fecha_local: Optional[str] = Query(default=None),
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("dash_acceso_modulo", "lectura")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id, suc_id = ctx.organizacion_id, ctx.sucursal_id
 
     citas_repo = BranchRepository(db, "citas", org_id, suc_id)
     caja_repo = BranchRepository(db, "caja", org_id, suc_id)
@@ -230,7 +244,11 @@ def obtener_dashboard(
     mascotas_repo = OrganizationRepository(db, "mascotas", org_id)
 
     citas = citas_repo.get_all(order_by="fecha_hora", desc=True)
-    movimientos_caja = caja_repo.get_all(order_by="fecha", desc=True)
+    movimientos_caja = (
+        caja_repo.get_all(order_by="fecha", desc=True)
+        if ctx.has_activity("dash_kpis_financieros", "lectura")
+        else []
+    )
     productos = inv_repo.get_all()
     clientes = clientes_repo.get_all()
     mascotas = mascotas_repo.get_all()
@@ -350,8 +368,9 @@ def _sanitizar_cliente_privado(cliente: Dict[str, Any]) -> Dict[str, Any]:
 @router.get("/clientes/buscar")
 def buscar_clientes_privado(
     q: str = Query(default="", description="Término de búsqueda: teléfono, nombre, mascota o código PET-"),
-    organizacion_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity([("cli_buscador_lateral", "lectura"), ("cli_acceso_padron_completo", "lectura")])
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -368,13 +387,7 @@ def buscar_clientes_privado(
             "mensaje": "Ingrese al menos 2 caracteres para realizar la búsqueda privada.",
         }
 
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id=organizacion_id,
-        x_organizacion_id=x_organizacion_id,
-        requiere_sucursal=False,
-    )
-    org_id = ctx["organizacion_id"]
+    org_id = ctx.organizacion_id
 
     clientes_repo = OrganizationRepository(db, "clientes", org_id)
     mascotas_repo = OrganizationRepository(db, "mascotas", org_id)
@@ -454,21 +467,14 @@ def _sincronizar_visitas_mascota(
 
 @router.get("/clientes-mascotas/padron")
 def obtener_padron_clientes_mascotas(
-    organizacion_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cli_acceso_padron_completo", "lectura")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Devuelve la tabla completa de clientes y la tabla completa de mascotas de la organización
-    para el módulo de Clientes y Expedientes (exclusivo de Administrador y Dueño).
+    para el módulo de Clientes y Expedientes (según matriz RBAC del tenant).
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id=organizacion_id,
-        x_organizacion_id=x_organizacion_id,
-        requiere_sucursal=False,
-    )
-    org_id = ctx["organizacion_id"]
+    org_id = ctx.organizacion_id
 
     clientes_repo = OrganizationRepository(db, "clientes", org_id)
     mascotas_repo = OrganizationRepository(db, "mascotas", org_id)
@@ -559,8 +565,7 @@ def obtener_padron_clientes_mascotas(
 @router.get("/clientes/{cliente_id}/expediente")
 def obtener_expediente_cliente(
     cliente_id: str,
-    organizacion_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cli_expediente_perfil", "lectura")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -568,13 +573,7 @@ def obtener_expediente_cliente(
     su resumen e historial de actividad con la estética a nivel cliente, y el listado de sus mascotas
     con el expediente clínico e historial individual de cada mascota.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id=organizacion_id,
-        x_organizacion_id=x_organizacion_id,
-        requiere_sucursal=False,
-    )
-    org_id = ctx["organizacion_id"]
+    org_id = ctx.organizacion_id
 
     clientes_repo = OrganizationRepository(db, "clientes", org_id)
     mascotas_repo = OrganizationRepository(db, "mascotas", org_id)
@@ -689,24 +688,11 @@ def obtener_expediente_cliente(
 @router.post("/clientes")
 def crear_cliente(
     payload: ClienteCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
-    authorization: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cli_alta_edicion_clientes", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-        requiere_sucursal=False,
-        authorization=authorization,
-    )
-    org_id = ctx["organizacion_id"]
-    suc_id = ctx.get("sucursal_id") or payload.sucursal_id
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     # Validar cuota de clientes del plan contratado (HTTP 403 estructurado QUOTA_EXCEEDED)
     QuotaService.validar_cuota(
@@ -714,8 +700,8 @@ def crear_cliente(
         org_id=org_id,
         recurso="clientes",
         suc_id=suc_id,
-        usuario_actual=payload.usuario_actual,
-        rol_actual=payload.rol_actual,
+        usuario_actual=ctx.usuario_nombre,
+        rol_actual=ctx.rol,
     )
 
     clientes_repo = OrganizationRepository(db, "clientes", org_id)
@@ -729,12 +715,9 @@ def crear_cliente(
     )
 
     if suc_id:
-        SecurityManager.registrar_auditoria(
+        ctx.registrar_auditoria(
             db=db,
-            org_id=org_id,
-            suc_id=suc_id,
-            usuario=payload.usuario_actual or "Sistema",
-            rol=payload.rol_actual or "Operativo",
+            sucursal_id=suc_id,
             accion="CREAR_CLIENTE",
             detalle=f"Cliente registrado: {nuevo_cliente.get('nombre')} ({_enmascarar_telefono(nuevo_cliente.get('telefono'))})",
         )
@@ -748,26 +731,15 @@ def crear_cliente(
 @router.post("/mascotas")
 def crear_mascota(
     payload: MascotaCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cli_alta_edicion_mascotas", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Crea una mascota en Supabase y genera su codigo_barras único con
     SecurityManager.generar_hash_lealtad(telefono, mascota_uuid) usando el UUID real creado.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-        requiere_sucursal=False,
-    )
-    org_id = ctx["organizacion_id"]
-    suc_id = ctx.get("sucursal_id") or payload.sucursal_id
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     clientes_repo = OrganizationRepository(db, "clientes", org_id)
     cliente = clientes_repo.get_by_id(payload.cliente_id)
@@ -805,12 +777,9 @@ def crear_mascota(
     )
 
     if suc_id:
-        SecurityManager.registrar_auditoria(
+        ctx.registrar_auditoria(
             db=db,
-            org_id=org_id,
-            suc_id=suc_id,
-            usuario=payload.usuario_actual or "Sistema",
-            rol=payload.rol_actual or "Operativo",
+            sucursal_id=suc_id,
             accion="CREAR_MASCOTA",
             detalle=f"Mascota {mascota_actualizada.get('nombre')} creada con código {codigo_barras}",
         )
@@ -829,19 +798,15 @@ def crear_mascota(
 def consultar_disponibilidad(
     fecha: str = Query(..., description="Fecha en formato YYYY-MM-DD"),
     duracion_minutos: int = Query(default=60),
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity([("agenda_acceso_modulo", "lectura"), ("agenda_crear_citas", "operacion")])
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
     engine = AvailabilityEngine(
         db=db,
-        organizacion_id=ctx["organizacion_id"],
-        sucursal_id=ctx["sucursal_id"],
+        organizacion_id=ctx.organizacion_id,
+        sucursal_id=ctx.sucursal_id,
     )
     try:
         return engine.calcular_disponibilidad(
@@ -855,19 +820,15 @@ def consultar_disponibilidad(
 def consultar_disponibilidad_semana(
     fecha: str = Query(..., description="Fecha de referencia en formato YYYY-MM-DD"),
     duracion_minutos: int = Query(default=60),
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity([("agenda_acceso_modulo", "lectura"), ("agenda_crear_citas", "operacion")])
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
     engine = AvailabilityEngine(
         db=db,
-        organizacion_id=ctx["organizacion_id"],
-        sucursal_id=ctx["sucursal_id"],
+        organizacion_id=ctx.organizacion_id,
+        sucursal_id=ctx.sucursal_id,
     )
     try:
         return engine.calcular_disponibilidad_semana(
@@ -933,16 +894,10 @@ def listar_citas(
     fecha_inicio: Optional[str] = Query(default=None),
     fecha_fin: Optional[str] = Query(default=None),
     estado: Optional[str] = Query(default=None),
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("agenda_acceso_modulo", "lectura")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id, suc_id = ctx.organizacion_id, ctx.sucursal_id
     citas_repo = BranchRepository(db, "citas", org_id, suc_id)
     caja_repo = BranchRepository(db, "caja", org_id, suc_id)
 
@@ -1074,17 +1029,29 @@ def listar_citas(
             }
         )
 
+    ver_kpis_agenda = ctx.has_activity("agenda_kpis_cobro_dia", "lectura")
     return {
         "citas": citas_enriquecidas,
         "total": len(citas_enriquecidas),
-        "resumen_financiero": {
-            "por_cobrar_total": round(por_cobrar_total, 2),
-            "pendiente_por_cobrar": round(pendiente_por_cobrar, 2),
-            "cobrado_real": round(cobrado_real, 2),
-            "total_efectivo": round(total_efectivo, 2),
-            "total_tarjeta": round(total_tarjeta, 2),
-            "total_transferencia": round(total_transferencia, 2),
-        },
+        "resumen_financiero": (
+            {
+                "por_cobrar_total": round(por_cobrar_total, 2),
+                "pendiente_por_cobrar": round(pendiente_por_cobrar, 2),
+                "cobrado_real": round(cobrado_real, 2),
+                "total_efectivo": round(total_efectivo, 2),
+                "total_tarjeta": round(total_tarjeta, 2),
+                "total_transferencia": round(total_transferencia, 2),
+            }
+            if ver_kpis_agenda
+            else {
+                "por_cobrar_total": 0.0,
+                "pendiente_por_cobrar": 0.0,
+                "cobrado_real": 0.0,
+                "total_efectivo": 0.0,
+                "total_tarjeta": 0.0,
+                "total_transferencia": 0.0,
+            }
+        ),
     }
 
 
@@ -1165,20 +1132,11 @@ def _validar_cupo_y_fecha_futura(
 @router.post("/citas")
 def crear_cita(
     payload: CitaCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("agenda_crear_citas", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     _validar_cupo_y_fecha_futura(
         db=db,
@@ -1206,12 +1164,9 @@ def crear_cita(
         }
     )
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="AGENDAR_CITA",
         detalle=f"Cita creada: {payload.servicio} ({payload.fecha_hora}) - ${payload.precio}",
     )
@@ -1223,31 +1178,101 @@ def crear_cita(
 def actualizar_o_reagendar_cita(
     cita_id: str,
     payload: CitaUpdate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Permite reagendar una cita (liberando el bloque anterior y validando el nuevo),
     actualizar la etapa de estancia en cabina ('Por llegar', 'Recibida', 'En servicio',
     'Lista para recoger', 'Entregada'), editar precio/estilista/notas o cancelar con aviso
-    (distinto de No Asistió).
+    (distinto de No Asistió). Exige PIN o aprobación remota de Supervisor cuando un perfil
+    no-supervisor intenta cancelar, revertir una cita cobrada o rebajar el precio.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     citas_repo = BranchRepository(db, "citas", org_id, suc_id)
     cita = citas_repo.get_by_id(cita_id)
     if not cita:
         raise HTTPException(status_code=404, detail="Cita no encontrada.")
+
+    es_solo_estancia = (payload.etapa_estancia is not None) and all(
+        v is None
+        for v in (
+            payload.fecha_hora,
+            payload.servicio,
+            payload.duracion_minutos,
+            payload.estilista,
+            payload.precio,
+            payload.estado,
+            payload.notas_servicio,
+        )
+    )
+
+    if es_solo_estancia:
+        if not (
+            ctx.has_activity("agenda_asistencia_cobro", "operacion")
+            or ctx.has_activity("agenda_cancelar_editar", "operacion")
+        ):
+            ctx.registrar_auditoria(
+                db=db,
+                sucursal_id=suc_id,
+                accion="ACCESO_DENEGADO",
+                detalle=f"Sin permiso para actualizar estancia de cita {cita_id}",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu perfil '{ctx.rol}' no tiene permiso para actualizar el estado de estancia en cabina.",
+            )
+    else:
+        if not ctx.has_activity("agenda_cancelar_editar", "operacion"):
+            ctx.registrar_auditoria(
+                db=db,
+                sucursal_id=suc_id,
+                accion="ACCESO_DENEGADO",
+                detalle=f"Sin permiso agenda_cancelar_editar para modificar cita {cita_id}",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu perfil '{ctx.rol}' no tiene permiso para editar o cancelar citas.",
+            )
+
+    estado_actual_low = str(cita.get("estado", "")).strip().lower()
+    estado_nuevo_low = str(payload.estado or "").strip().lower()
+    es_cancelacion = estado_nuevo_low in ("cancelada", "cancelado")
+    es_reversion_completada = estado_actual_low == "completada" and bool(
+        estado_nuevo_low and estado_nuevo_low != "completada"
+    )
+    precio_actual = float(cita.get("precio") or 0.0)
+    es_rebaja_precio = (
+        payload.precio is not None
+        and precio_actual > 0
+        and float(payload.precio) < precio_actual
+    )
+
+    autorizacion_nota = ""
+    if es_cancelacion or es_reversion_completada:
+        autorizacion_nota = _exigir_autorizacion_supervisor(
+            db=db,
+            ctx=ctx,
+            accion="cancelar_cita",
+            recurso_id=cita_id,
+            supervisor_pin=payload.supervisor_pin,
+            autorizacion_id=payload.autorizacion_id,
+            codigo_aprobacion=payload.codigo_aprobacion,
+            descripcion_accion="cancelar o revertir una cita",
+        )
+    elif es_rebaja_precio and not ctx.has_activity("agenda_cancelar_editar", "edicion_total"):
+        autorizacion_nota = _exigir_autorizacion_supervisor(
+            db=db,
+            ctx=ctx,
+            accion="editar_precio_cita",
+            recurso_id=cita_id,
+            supervisor_pin=payload.supervisor_pin,
+            autorizacion_id=payload.autorizacion_id,
+            codigo_aprobacion=payload.codigo_aprobacion,
+            descripcion_accion="aplicar un descuento o rebajar el precio de la cita",
+        )
 
     cambios: Dict[str, Any] = {}
     duracion_obj = int(payload.duracion_minutos or cita.get("duracion_minutos") or 60)
@@ -1278,18 +1303,16 @@ def actualizar_o_reagendar_cita(
     if payload.precio is not None:
         cambios["precio"] = float(payload.precio)
 
-    estado_objetivo = payload.estado or cambios.get("estado") or cita.get("estado", "Programada")
     es_no_asistio_actual = _es_cita_no_asistio(cita)
 
     if payload.estado:
-        est_low = payload.estado.strip().lower()
-        if est_low in ("cancelada", "cancelado"):
+        if estado_nuevo_low in ("cancelada", "cancelado"):
             cambios["estado"] = "Cancelada"
             es_no_asistio_actual = False  # Cancelación anticipada != No Asistió
-        elif est_low == "programada":
+        elif estado_nuevo_low == "programada":
             cambios["estado"] = "Programada"
             es_no_asistio_actual = False
-        elif est_low == "completada":
+        elif estado_nuevo_low == "completada":
             cambios["estado"] = "Completada"
             es_no_asistio_actual = False
 
@@ -1328,14 +1351,19 @@ def actualizar_o_reagendar_cita(
         db, org_id, cita.get("mascota_id")
     )
 
-    SecurityManager.registrar_auditoria(
+    accion_audit = "CANCELAR_CITA" if es_cancelacion else "ACTUALIZAR_CITA"
+    detalle_audit = (
+        f"Cita {cita_id} actualizada (estado={cita_actualizada.get('estado')}, "
+        f"estancia={etapa_actual}, fecha={cita_actualizada.get('fecha_hora')})"
+    )
+    if autorizacion_nota:
+        detalle_audit += f" · {autorizacion_nota}"
+
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Operador Agenda",
-        rol=payload.rol_actual or "Operativo",
-        accion="ACTUALIZAR_CITA",
-        detalle=f"Cita {cita_id} actualizada (estado={cita_actualizada.get('estado')}, estancia={etapa_actual}, fecha={cita_actualizada.get('fecha_hora')})",
+        sucursal_id=suc_id,
+        accion=accion_audit,
+        detalle=detalle_audit,
     )
 
     return {
@@ -1347,7 +1375,8 @@ def actualizar_o_reagendar_cita(
             ),
         },
         "visitas_acumuladas_mascota": visitas_actuales,
-        "mensaje": "Cita actualizada correctamente.",
+        "autorizado_por": autorizacion_nota or None,
+        "mensaje": "Cita cancelada correctamente." if es_cancelacion else "Cita actualizada correctamente.",
     }
 
 
@@ -1355,24 +1384,15 @@ def actualizar_o_reagendar_cita(
 def completar_cita(
     cita_id: str,
     payload: CitaCompletar,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("agenda_asistencia_cobro", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Marca una cita como Completada (Asistió), registra o actualiza automáticamente el ingreso en caja
     y sincroniza el contador de visitas_acumuladas de la mascota en la tabla mascotas.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     citas_repo = BranchRepository(db, "citas", org_id, suc_id)
     cita = citas_repo.get_by_id(cita_id)
@@ -1381,11 +1401,30 @@ def completar_cita(
             status_code=404, detail="Cita no encontrada en esta sucursal."
         )
 
+    precio_pactado = float(cita.get("precio") or 0.0)
     monto_cobrado = (
         float(payload.monto)
         if payload.monto is not None
-        else float(cita.get("precio") or 0.0)
+        else precio_pactado
     )
+
+    autorizacion_nota = ""
+    if (
+        precio_pactado > 0
+        and monto_cobrado < precio_pactado
+        and not ctx.es_supervisor_efectivo()
+    ):
+        autorizacion_nota = _exigir_autorizacion_supervisor(
+            db=db,
+            ctx=ctx,
+            accion="editar_precio_cita",
+            recurso_id=cita_id,
+            supervisor_pin=payload.supervisor_pin,
+            autorizacion_id=payload.autorizacion_id,
+            codigo_aprobacion=payload.codigo_aprobacion,
+            descripcion_accion=f"cobrar ${monto_cobrado:.2f} por debajo del precio pactado (${precio_pactado:.2f})",
+        )
+
     estilista_final = payload.estilista or cita.get("estilista") or "General"
     notas_base = (
         payload.notas_servicio
@@ -1446,14 +1485,17 @@ def completar_cita(
         db, org_id, cita.get("mascota_id")
     )
 
-    SecurityManager.registrar_auditoria(
+    detalle_audit = (
+        f"Cita {cita_id} marcada como Asistió y cobrada (${monto_cobrado} en {metodo_pago_final}) · Lealtad={visitas_actuales}"
+    )
+    if autorizacion_nota:
+        detalle_audit += f" · {autorizacion_nota}"
+
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="ASISTIO_CITA",
-        detalle=f"Cita {cita_id} marcada como Asistió y cobrada (${monto_cobrado} en {metodo_pago_final}) · Lealtad={visitas_actuales}",
+        detalle=detalle_audit,
     )
 
     return {
@@ -1467,26 +1509,45 @@ def completar_cita(
 @router.post("/citas/{cita_id}/no-asistio")
 def marcar_no_asistio_cita(
     cita_id: str,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    payload: Optional[CitaNoAsistioRequest] = Body(default=None),
+    ctx: SessionContext = Depends(require_activity("agenda_asistencia_cobro", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Marca una cita como No Asistió (guardando estado Cancelada + marcador [NO_ASISTIO]),
     reversa cualquier cobro asociado en caja y sincroniza el contador de lealtad de la mascota.
+    Si la cita ya estaba cobrada en caja y el operador no es Supervisor, exige PIN o aprobación remota.
     """
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(
+        ctx,
+        payload.organizacion_id if payload else None,
+        payload.sucursal_id if payload else None,
+        db,
     )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
 
     citas_repo = BranchRepository(db, "citas", org_id, suc_id)
     cita = citas_repo.get_by_id(cita_id)
     if not cita:
         raise HTTPException(
             status_code=404, detail="Cita no encontrada en esta sucursal."
+        )
+
+    caja_repo = BranchRepository(db, "caja", org_id, suc_id)
+    existentes = caja_repo.query("*").eq("cita_id", cita_id).execute().data or []
+    ya_cobrada = str(cita.get("estado", "")).lower() == "completada" or len(existentes) > 0
+
+    autorizacion_nota = ""
+    if ya_cobrada:
+        autorizacion_nota = _exigir_autorizacion_supervisor(
+            db=db,
+            ctx=ctx,
+            accion="revertir_cobro_cita",
+            recurso_id=cita_id,
+            supervisor_pin=payload.supervisor_pin if payload else None,
+            autorizacion_id=payload.autorizacion_id if payload else None,
+            codigo_aprobacion=payload.codigo_aprobacion if payload else None,
+            descripcion_accion="marcar como No Asistió una cita ya cobrada y revertir su movimiento en caja",
         )
 
     nuevas_notas = _construir_notas_con_tags(
@@ -1504,8 +1565,6 @@ def marcar_no_asistio_cita(
     )
 
     # Si tenía movimiento en caja previo, eliminarlo para cuadrar corte del día
-    caja_repo = BranchRepository(db, "caja", org_id, suc_id)
-    existentes = caja_repo.query("*").eq("cita_id", cita_id).execute().data or []
     for mov in existentes:
         if mov.get("id"):
             caja_repo.delete(mov["id"])
@@ -1514,14 +1573,17 @@ def marcar_no_asistio_cita(
         db, org_id, cita.get("mascota_id")
     )
 
-    SecurityManager.registrar_auditoria(
+    detalle_audit = (
+        f"Cita {cita_id} marcada como No Asistió ({cita.get('servicio', '')}) · Lealtad={visitas_actuales}"
+    )
+    if autorizacion_nota:
+        detalle_audit += f" · {autorizacion_nota}"
+
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario="Operador Agenda",
-        rol="Operativo",
+        sucursal_id=suc_id,
         accion="NO_ASISTIO_CITA",
-        detalle=f"Cita {cita_id} marcada como No Asistió ({cita.get('servicio', '')}) · Lealtad={visitas_actuales}",
+        detalle=detalle_audit,
     )
 
     return {
@@ -1536,17 +1598,11 @@ def marcar_no_asistio_cita(
 # -------------------------------------------------------------------------
 @router.get("/inventario")
 def listar_inventario(
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("inv_acceso_modulo", "lectura")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
     inv_repo = BranchRepository(
-        db, "inventario", ctx["organizacion_id"], ctx["sucursal_id"]
+        db, "inventario", ctx.organizacion_id, ctx.sucursal_id
     )
     productos = inv_repo.get_all(order_by="nombre")
     alertas = [
@@ -1565,20 +1621,11 @@ def listar_inventario(
 @router.post("/inventario")
 def crear_producto_inventario(
     payload: ProductoCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("inv_catalogo_productos", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     inv_repo = BranchRepository(db, "inventario", org_id, suc_id)
 
     producto = inv_repo.insert(
@@ -1591,12 +1638,9 @@ def crear_producto_inventario(
         }
     )
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="ALTA_INVENTARIO",
         detalle=f"Producto creado: {producto.get('nombre')} (stock inicial: {producto.get('stock')})",
     )
@@ -1608,26 +1652,17 @@ def crear_producto_inventario(
 @router.post("/inventario/escanear")
 def procesar_escaneo(
     payload: EscaneoRequest,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Procesa el escaneo de un código:
     - Si inicia con PET-, busca la mascota y su dueño (tarjeta de lealtad) con visitas sincronizadas.
     - De lo contrario, busca en el inventario de la sucursal por ID o nombre y aplica la acción
-      (consulta, descontar_insumo o vender_producto).
+      (consulta, descontar_insumo o vender_producto), validando el permiso correspondiente.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     codigo = (payload.codigo or "").strip()
 
     if not codigo:
@@ -1635,6 +1670,14 @@ def procesar_escaneo(
 
     # Caso 1: Código de lealtad de mascota (PET-...)
     if codigo.upper().startswith("PET-"):
+        if not (
+            ctx.has_activity("inv_acceso_modulo", "lectura")
+            or ctx.has_activity("cli_buscador_lateral", "lectura")
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu perfil '{ctx.rol}' no tiene permiso para consultar códigos de lealtad.",
+            )
         mascotas_repo = OrganizationRepository(db, "mascotas", org_id)
         res = (
             mascotas_repo.query("*")
@@ -1661,6 +1704,38 @@ def procesar_escaneo(
             "mensaje": f"Mascota identificada: {mascota.get('nombre')}",
         }
 
+    accion = (payload.accion or "consulta").lower()
+    if accion in ("venta", "vender_producto"):
+        if not ctx.has_activity("inv_escaner_venta", "operacion"):
+            ctx.registrar_auditoria(
+                db=db,
+                sucursal_id=suc_id,
+                accion="ACCESO_DENEGADO",
+                detalle=f"Sin permiso inv_escaner_venta para vender producto '{codigo}'",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu perfil '{ctx.rol}' no tiene permiso para realizar ventas con el escáner.",
+            )
+    elif accion in ("descontar", "descontar_insumo"):
+        if not ctx.has_activity("inv_escaner_descuento", "operacion"):
+            ctx.registrar_auditoria(
+                db=db,
+                sucursal_id=suc_id,
+                accion="ACCESO_DENEGADO",
+                detalle=f"Sin permiso inv_escaner_descuento para descontar insumo '{codigo}'",
+            )
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu perfil '{ctx.rol}' no tiene permiso para descontar insumos con el escáner.",
+            )
+    else:
+        if not ctx.has_activity("inv_acceso_modulo", "lectura"):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Tu perfil '{ctx.rol}' no tiene acceso al módulo de inventario.",
+            )
+
     # Caso 2: Producto de inventario por ID o coincidencia de nombre
     inv_repo = BranchRepository(db, "inventario", org_id, suc_id)
     producto = None
@@ -1680,7 +1755,6 @@ def procesar_escaneo(
             detail=f"Código o producto '{codigo}' no encontrado en la sucursal.",
         )
 
-    accion = (payload.accion or "consulta").lower()
     cantidad = max(1, int(payload.cantidad or 1))
     stock_actual = int(producto.get("stock") or 0)
 
@@ -1705,16 +1779,13 @@ def procesar_escaneo(
                     "concepto": f"Venta mostrador ({cantidad}x): {producto['nombre']}",
                     "monto": monto_venta,
                     "metodo_pago": payload.metodo_pago or "Efectivo",
-                    "estilista": payload.usuario_actual or "Mostrador",
+                    "estilista": ctx.usuario_nombre,
                 }
             )
 
-        SecurityManager.registrar_auditoria(
+        ctx.registrar_auditoria(
             db=db,
-            org_id=org_id,
-            suc_id=suc_id,
-            usuario=payload.usuario_actual or "Sistema",
-            rol=payload.rol_actual or "Operativo",
+            sucursal_id=suc_id,
             accion="ESCANEO_INVENTARIO",
             detalle=f"{accion}: {cantidad}x {producto['nombre']} (stock restante: {nuevo_stock})",
         )
@@ -1740,17 +1811,13 @@ def procesar_escaneo(
 # -------------------------------------------------------------------------
 @router.get("/caja")
 def listar_caja(
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity([("caja_acceso_modulo", "lectura"), ("caja_corte_turno", "lectura")])
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
     caja_repo = BranchRepository(
-        db, "caja", ctx["organizacion_id"], ctx["sucursal_id"]
+        db, "caja", ctx.organizacion_id, ctx.sucursal_id
     )
     movimientos = caja_repo.get_all(order_by="fecha", desc=True)
     total_ingresos = round(
@@ -1767,20 +1834,25 @@ def listar_caja(
 @router.post("/caja")
 def registrar_movimiento_caja(
     payload: CajaManualCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("caja_movimientos_manuales", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+
+    autorizacion_nota = ""
+    if float(payload.monto) < 0:
+        autorizacion_nota = _exigir_autorizacion_supervisor(
+            db=db,
+            ctx=ctx,
+            accion="ajuste_caja",
+            recurso_id=payload.cita_id or f"caja:{suc_id}",
+            supervisor_pin=payload.supervisor_pin,
+            autorizacion_id=payload.autorizacion_id,
+            codigo_aprobacion=payload.codigo_aprobacion,
+            descripcion_accion="registrar un egreso, devolución o ajuste negativo en caja",
+        )
+
     caja_repo = BranchRepository(db, "caja", org_id, suc_id)
 
     insert_data: Dict[str, Any] = {
@@ -1794,14 +1866,15 @@ def registrar_movimiento_caja(
 
     movimiento = caja_repo.insert(insert_data)
 
-    SecurityManager.registrar_auditoria(
+    detalle_audit = f"Movimiento de caja: {payload.concepto} (${payload.monto} - {payload.metodo_pago})"
+    if autorizacion_nota:
+        detalle_audit += f" · {autorizacion_nota}"
+
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="REGISTRO_CAJA_MANUAL",
-        detalle=f"Movimiento de caja: {payload.concepto} (${payload.monto} - {payload.metodo_pago})",
+        detalle=detalle_audit,
     )
 
     return {"movimiento": movimiento, "mensaje": "Movimiento registrado en caja."}
@@ -1812,16 +1885,18 @@ def registrar_movimiento_caja(
 # -------------------------------------------------------------------------
 @router.get("/agenda-config")
 def obtener_agenda_config(
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity(
+            [
+                ("cfg_acceso_modulo", "lectura"),
+                ("agenda_acceso_modulo", "lectura"),
+                ("agenda_crear_citas", "operacion"),
+            ]
+        )
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id, suc_id = ctx.organizacion_id, ctx.sucursal_id
 
     config_repo = BranchRepository(db, "agenda_config", org_id, suc_id)
     plantilla_repo = BranchRepository(db, "agenda_plantilla_semanal", org_id, suc_id)
@@ -1856,20 +1931,11 @@ def obtener_agenda_config(
 @router.put("/agenda-config/config")
 def actualizar_agenda_config(
     payload: AgendaConfigUpdate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_horarios_plantilla", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     config_repo = BranchRepository(db, "agenda_config", org_id, suc_id)
 
     existente = config_repo.get_all(limit=1)
@@ -1890,12 +1956,9 @@ def actualizar_agenda_config(
             }
         )
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="ACTUALIZAR_AGENDA_CONFIG",
         detalle=f"Modo={payload.modo_asignacion}, Intervalo={payload.intervalo_minutos}m",
     )
@@ -1906,20 +1969,11 @@ def actualizar_agenda_config(
 @router.put("/agenda-config/plantilla")
 def actualizar_plantilla_semanal(
     payload: PlantillaDiaUpdate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_horarios_plantilla", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     plantilla_repo = BranchRepository(db, "agenda_plantilla_semanal", org_id, suc_id)
 
     items = payload.dias if payload.dias is not None else [payload]
@@ -1958,12 +2012,9 @@ def actualizar_plantilla_semanal(
             if reg:
                 actualizados.append(reg)
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="ACTUALIZAR_PLANTILLA_AGENDA",
         detalle=f"Plantilla semanal actualizada ({len(actualizados)} días)",
     )
@@ -1978,20 +2029,11 @@ def actualizar_plantilla_semanal(
 @router.post("/agenda-config/servicios")
 def crear_o_actualizar_servicio_catalogo(
     payload: ServicioCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_catalogo_servicios", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     servicios_repo = BranchRepository(db, "servicios_catalogo", org_id, suc_id)
 
     servicio = servicios_repo.insert(
@@ -2003,12 +2045,9 @@ def crear_o_actualizar_servicio_catalogo(
         }
     )
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="CATALOGO_SERVICIO",
         detalle=f"Servicio guardado: {servicio.get('nombre')} (${servicio.get('precio_base')})",
     )
@@ -2020,20 +2059,11 @@ def crear_o_actualizar_servicio_catalogo(
 @router.post("/agenda-config/excepciones")
 def crear_excepcion_agenda(
     payload: ExcepcionCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_horarios_plantilla", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     excepciones_repo = BranchRepository(db, "agenda_excepciones", org_id, suc_id)
 
     excepcion = excepciones_repo.insert(
@@ -2047,12 +2077,9 @@ def crear_excepcion_agenda(
         }
     )
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="CREAR_EXCEPCION_AGENDA",
         detalle=f"Excepción de agenda para {payload.fecha}: {payload.motivo}",
     )
@@ -2065,16 +2092,18 @@ def crear_excepcion_agenda(
 # -------------------------------------------------------------------------
 @router.get("/personal")
 def listar_personal(
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity(
+            [
+                ("cfg_gestion_personal", "lectura"),
+                ("agenda_acceso_modulo", "lectura"),
+                ("agenda_crear_citas", "operacion"),
+            ]
+        )
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id, suc_id = ctx.organizacion_id, ctx.sucursal_id
 
     # Obtener sucursales de la organización para mostrar la sucursal de cada colaborador
     sucs = (
@@ -2088,7 +2117,7 @@ def listar_personal(
     )
     sucs_map = {s["id"]: s["nombre"] for s in sucs}
 
-    # Listar todos los colaboradores de la organización para que el Dueño/Admin gestione toda su plantilla
+    # Listar todos los colaboradores de la organización
     personal_raw = (
         db.table("usuarios_crm")
         .select("*")
@@ -2106,14 +2135,20 @@ def listar_personal(
         for u in personal_raw
     ]
 
-    asistencias_repo = BranchRepository(db, "asistencias", org_id, suc_id)
-    bitacora_repo = BranchRepository(db, "bitacora_auditoria", org_id, suc_id)
+    puede_ver_gestion = ctx.has_activity("cfg_gestion_personal", "lectura")
+    asistencias: List[Dict[str, Any]] = []
+    bitacora: List[Dict[str, Any]] = []
+    if puede_ver_gestion:
+        asistencias_repo = BranchRepository(db, "asistencias", org_id, suc_id)
+        bitacora_repo = BranchRepository(db, "bitacora_auditoria", org_id, suc_id)
+        asistencias = asistencias_repo.get_all(order_by="hora_entrada", desc=True, limit=50)
+        bitacora_raw = bitacora_repo.get_all(order_by="fecha", desc=True, limit=150)
+        bitacora = [
+            b
+            for b in bitacora_raw
+            if b.get("accion") not in ("CONFIG_PERFILES_SNAPSHOT", AutorizacionesService.SNAPSHOT_ACTION)
+        ][:100]
 
-    asistencias = asistencias_repo.get_all(order_by="hora_entrada", desc=True, limit=50)
-    bitacora_raw = bitacora_repo.get_all(order_by="fecha", desc=True, limit=120)
-    bitacora = [
-        b for b in bitacora_raw if b.get("accion") != "CONFIG_PERFILES_SNAPSHOT"
-    ][:100]
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org_id)
 
     return {
@@ -2132,21 +2167,21 @@ def listar_personal(
 
 @router.get("/bitacora")
 def listar_bitacora(
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(
+        require_any_activity(
+            [("cfg_gestion_personal", "lectura"), ("cfg_perfiles_permisos", "lectura")]
+        )
+    ),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
     bitacora_repo = BranchRepository(
-        db, "bitacora_auditoria", ctx["organizacion_id"], ctx["sucursal_id"]
+        db, "bitacora_auditoria", ctx.organizacion_id, ctx.sucursal_id
     )
-    eventos_raw = bitacora_repo.get_all(order_by="fecha", desc=True, limit=120)
+    eventos_raw = bitacora_repo.get_all(order_by="fecha", desc=True, limit=150)
     eventos = [
-        e for e in eventos_raw if e.get("accion") != "CONFIG_PERFILES_SNAPSHOT"
+        e
+        for e in eventos_raw
+        if e.get("accion") not in ("CONFIG_PERFILES_SNAPSHOT", AutorizacionesService.SNAPSHOT_ACTION)
     ][:100]
     return {"bitacora": eventos, "total": len(eventos)}
 
@@ -2156,22 +2191,11 @@ def listar_bitacora(
 # -------------------------------------------------------------------------
 @router.get("/perfiles")
 def obtener_perfiles_permisos(
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Devuelve todos los perfiles, los módulos con sus columnas de actividades y los niveles de acceso."""
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id,
-        sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-        requiere_sucursal=False,
-    )
-    org_id = ctx["organizacion_id"]
+    org_id = ctx.organizacion_id
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org_id)
     return {
         "perfiles": perfiles,
@@ -2185,21 +2209,12 @@ def obtener_perfiles_permisos(
 @router.put("/perfiles-matriz")
 def guardar_matriz_perfiles_completa(
     payload: MatrizPerfilesBatchInput,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_perfiles_permisos", "edicion_total")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Guarda en lote toda la tabla matriz de perfiles y sus niveles por actividad en todos los módulos."""
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     actuales = PerfilesPermisosService.obtener_perfiles(db, org_id)
     mapa_actual = {p["nombre"].lower(): p for p in actuales}
@@ -2213,6 +2228,10 @@ def guardar_matriz_perfiles_completa(
             continue
         vistos.add(nom.lower())
         base_prev = mapa_actual.get(nom.lower())
+        # Blindaje: solo el Dueño puede tocar la descripción o configuración del perfil Dueño
+        if nom.lower() == "dueño" and base_prev and not ctx.es_dueno_efectivo():
+            nuevos_perfiles.append(base_prev)
+            continue
         norm = PerfilesPermisosService.normalizar_perfil_completo(p_in, base_prev)
         nuevos_perfiles.append(norm)
 
@@ -2223,12 +2242,9 @@ def guardar_matriz_perfiles_completa(
 
     PerfilesPermisosService.guardar_perfiles(db, org_id, suc_id, nuevos_perfiles)
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Administrador",
-        rol=payload.rol_actual or "Dueño",
+        sucursal_id=suc_id,
         accion="GUARDAR_MATRIZ_PERFILES",
         detalle=f"Matriz de permisos actualizada para {len(nuevos_perfiles)} perfiles.",
     )
@@ -2245,27 +2261,24 @@ def guardar_matriz_perfiles_completa(
 @router.post("/perfiles")
 def crear_o_actualizar_perfil(
     payload: PerfilPermisosInput,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_perfiles_permisos", "edicion_total")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Crea un nuevo perfil o actualiza los niveles/permisos de un perfil existente."""
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     nombre_limpio = (payload.nombre or "").strip()
     if len(nombre_limpio) < 2:
         raise HTTPException(
             status_code=400,
             detail="El nombre del perfil debe tener al menos 2 caracteres.",
+        )
+
+    if nombre_limpio.lower() == "dueño" and not ctx.es_dueno_efectivo():
+        raise HTTPException(
+            status_code=403,
+            detail="Solo el perfil 'Dueño' puede modificar la configuración del perfil Dueño.",
         )
 
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org_id)
@@ -2310,12 +2323,9 @@ def crear_o_actualizar_perfil(
     PerfilesPermisosService.guardar_perfiles(db, org_id, suc_id, perfiles)
 
     activos_count = sum(1 for v in perfil_obj["niveles"].values() if v != "sin_acceso")
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Administrador",
-        rol=payload.rol_actual or "Dueño",
+        sucursal_id=suc_id,
         accion=accion_audit,
         detalle=f"Perfil '{perfil_obj['nombre']}' guardado ({activos_count} actividades con acceso)",
     )
@@ -2334,21 +2344,18 @@ def crear_o_actualizar_perfil(
 def editar_perfil_existente(
     nombre_perfil: str,
     payload: PerfilPermisosInput,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_perfiles_permisos", "edicion_total")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Actualiza los niveles de acceso por actividad, descripción o nombre de un perfil."""
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+
+    if nombre_perfil.strip().lower() == "dueño" and not ctx.es_dueno_efectivo():
+        raise HTTPException(
+            status_code=403,
+            detail="Solo el perfil 'Dueño' puede modificar la configuración del perfil Dueño.",
+        )
 
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org_id)
     target_idx = next(
@@ -2356,9 +2363,7 @@ def editar_perfil_existente(
         None,
     )
     if target_idx is None:
-        return crear_o_actualizar_perfil(
-            payload, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id, db
-        )
+        return crear_o_actualizar_perfil(payload, ctx, db)
 
     actual = perfiles[target_idx]
     nuevo_nom = (payload.nuevo_nombre or payload.nombre or actual["nombre"]).strip()
@@ -2404,12 +2409,9 @@ def editar_perfil_existente(
     PerfilesPermisosService.guardar_perfiles(db, org_id, suc_id, perfiles)
 
     activos_count = sum(1 for v in actualizado["niveles"].values() if v != "sin_acceso")
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Administrador",
-        rol=payload.rol_actual or "Dueño",
+        sucursal_id=suc_id,
         accion="EDITAR_PERFIL_PERMISOS",
         detalle=f"Permisos actualizados para perfil '{actualizado['nombre']}' ({activos_count} actividades con acceso)",
     )
@@ -2427,21 +2429,11 @@ def editar_perfil_existente(
 @router.delete("/perfiles/{nombre_perfil}")
 def eliminar_perfil_personalizado(
     nombre_perfil: str,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    usuario_actual: Optional[str] = Query(default=None),
-    rol_actual: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
-    x_usuario_actual: Optional[str] = Header(default=None),
-    x_rol_actual: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_perfiles_permisos", "edicion_total")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Elimina un perfil personalizado si no es un perfil base del sistema ni está asignado a colaboradores."""
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id, suc_id = ctx.organizacion_id, ctx.sucursal_id
 
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org_id)
     target = next(
@@ -2484,12 +2476,9 @@ def eliminar_perfil_personalizado(
     ]
     PerfilesPermisosService.guardar_perfiles(db, org_id, suc_id, nuevos_perfiles)
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=usuario_actual or x_usuario_actual or "Administrador",
-        rol=rol_actual or x_rol_actual or "Dueño",
+        sucursal_id=suc_id,
         accion="ELIMINAR_PERFIL",
         detalle=f"Perfil personalizado eliminado: {target['nombre']}",
     )
@@ -2509,23 +2498,23 @@ def eliminar_perfil_personalizado(
 @router.post("/personal")
 def crear_usuario_personal(
     payload: UsuarioCreate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
-    authorization: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_gestion_personal", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-        authorization=authorization,
-    )
-    org_id = ctx["organizacion_id"]
-    suc_id = payload.sucursal_id or ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+
+    if (payload.rol or "").strip().lower() == "dueño" and not ctx.es_dueno_efectivo():
+        ctx.registrar_auditoria(
+            db=db,
+            sucursal_id=suc_id,
+            accion="ACCESO_DENEGADO",
+            detalle=f"Intento no autorizado de crear usuario con rol Dueño por '{ctx.rol}'",
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Solo el Dueño puede crear colaboradores con perfil 'Dueño'.",
+        )
 
     # Validar cuota de usuarios/colaboradores del plan contratado (HTTP 403 estructurado QUOTA_EXCEEDED)
     QuotaService.validar_cuota(
@@ -2533,8 +2522,8 @@ def crear_usuario_personal(
         org_id=org_id,
         recurso="usuarios",
         suc_id=suc_id,
-        usuario_actual=payload.usuario_actual,
-        rol_actual=payload.rol_actual,
+        usuario_actual=ctx.usuario_nombre,
+        rol_actual=ctx.rol,
     )
 
     # Validar que no exista otro colaborador con el mismo nombre de usuario en la organización
@@ -2566,12 +2555,9 @@ def crear_usuario_personal(
 
     usuario_seguro = SecurityManager.normalizar_usuario_crm(nuevo_usuario, ocultar_pin=True)
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="ALTA_PERSONAL",
         detalle=f"Colaborador registrado: {usuario_seguro.get('nombre')} ({usuario_seguro.get('rol')})",
     )
@@ -2583,24 +2569,16 @@ def crear_usuario_personal(
 def actualizar_usuario_personal(
     usuario_id: str,
     payload: UsuarioUpdate,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_gestion_personal", "operacion")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Permite al Dueño / Administrador editar el perfil de un colaborador:
     nombre (usuario de login), rol (vista asignada), contraseña/PIN, sucursal y estado activo.
+    Incluye blindaje contra escalación de privilegios.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
 
     usr_res = (
         db.table("usuarios_crm")
@@ -2614,6 +2592,30 @@ def actualizar_usuario_personal(
         raise HTTPException(status_code=404, detail="Colaborador no encontrado.")
     actual_raw = usr_res.data[0]
     actual_norm = SecurityManager.normalizar_usuario_crm(actual_raw, ocultar_pin=False)
+    rol_actual_objetivo = str(actual_norm.get("rol") or "Estilista").strip()
+
+    # Anti-escalación: nadie salvo un Dueño puede editar a un Dueño o promover a Dueño
+    if rol_actual_objetivo.lower() == "dueño" and not ctx.es_dueno_efectivo():
+        raise HTTPException(
+            status_code=403,
+            detail="Solo un Dueño puede modificar la cuenta de otro Dueño.",
+        )
+    if payload.rol is not None and payload.rol.strip():
+        nuevo_rol_limpio = payload.rol.strip()
+        if nuevo_rol_limpio.lower() == "dueño" and not ctx.es_dueno_efectivo():
+            raise HTTPException(
+                status_code=403,
+                detail="Solo el Dueño puede asignar el perfil 'Dueño'.",
+            )
+        if (
+            str(usuario_id) == str(ctx.usuario_id)
+            and nuevo_rol_limpio.lower() != rol_actual_objetivo.lower()
+            and not ctx.es_dueno_efectivo()
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="No puedes modificar tu propio rol de acceso.",
+            )
 
     cambios: Dict[str, Any] = {}
     if payload.nombre is not None and payload.nombre.strip():
@@ -2639,7 +2641,7 @@ def actualizar_usuario_personal(
     rol_objetivo = (
         payload.rol.strip()
         if (payload.rol is not None and payload.rol.strip())
-        else actual_norm.get("rol", "Estilista")
+        else rol_actual_objetivo
     )
     pin_objetivo = actual_norm.get("pin", "1234")
     if payload.pin is not None and payload.pin.strip():
@@ -2661,7 +2663,8 @@ def actualizar_usuario_personal(
         cambios["activo"] = payload.activo
 
     if payload.nueva_sucursal_id:
-        cambios["sucursal_id"] = payload.nueva_sucursal_id
+        suc_nueva_validada = validar_contexto_payload(ctx, None, payload.nueva_sucursal_id, db)
+        cambios["sucursal_id"] = suc_nueva_validada
 
     if not cambios:
         usuario_seguro = SecurityManager.normalizar_usuario_crm(actual_raw, ocultar_pin=True)
@@ -2677,12 +2680,9 @@ def actualizar_usuario_personal(
     actualizado_raw = upd.data[0] if upd.data else {**actual_raw, **cambios}
     usuario_seguro = SecurityManager.normalizar_usuario_crm(actualizado_raw, ocultar_pin=True)
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Administrador",
-        rol=payload.rol_actual or "Dueño",
+        sucursal_id=suc_id,
         accion="EDITAR_PERSONAL",
         detalle=f"Perfil actualizado: {usuario_seguro.get('nombre')} -> Rol: {usuario_seguro.get('rol')} ({'Activo' if usuario_seguro.get('activo') else 'Inactivo'})",
     )
@@ -2696,24 +2696,20 @@ def actualizar_usuario_personal(
 @router.delete("/personal/{usuario_id}")
 def eliminar_usuario_personal(
     usuario_id: str,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    usuario_actual: Optional[str] = Query(default=None),
-    rol_actual: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
-    x_usuario_actual: Optional[str] = Header(default=None),
-    x_rol_actual: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(require_activity("cfg_gestion_personal", "edicion_total")),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Elimina un colaborador de la organización y limpia sus registros de asistencia vinculados.
-    Protege que no se elimine al único Dueño de la organización.
+    Protege que no se elimine al único Dueño de la organización ni a la propia sesión activa.
     """
-    ctx = _resolver_contexto(
-        db, organizacion_id, sucursal_id, x_organizacion_id, x_sucursal_id
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id, suc_id = ctx.organizacion_id, ctx.sucursal_id
+
+    if str(usuario_id) == str(ctx.usuario_id) and not ctx.is_impersonating:
+        raise HTTPException(
+            status_code=400,
+            detail="No puedes eliminar tu propio usuario mientras tienes la sesión activa.",
+        )
 
     usr_res = (
         db.table("usuarios_crm")
@@ -2725,10 +2721,15 @@ def eliminar_usuario_personal(
     )
     if not usr_res.data:
         raise HTTPException(status_code=404, detail="Colaborador no encontrado.")
-    objetivo = usr_res.data[0]
+    objetivo = SecurityManager.normalizar_usuario_crm(usr_res.data[0], ocultar_pin=True)
 
-    # Evitar dejar la organización sin ningún Dueño/Administrador
-    if objetivo.get("rol") == "Dueño":
+    # Evitar dejar la organización sin ningún Dueño y evitar que un no-Dueño elimine a un Dueño
+    if str(objetivo.get("rol", "")).lower() == "dueño":
+        if not ctx.es_dueno_efectivo():
+            raise HTTPException(
+                status_code=403,
+                detail="Solo el Dueño puede eliminar otro usuario con rol 'Dueño'.",
+            )
         otros_duenos = (
             db.table("usuarios_crm")
             .select("id")
@@ -2755,12 +2756,9 @@ def eliminar_usuario_personal(
         "organizacion_id", org_id
     ).execute()
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=usuario_actual or x_usuario_actual or "Administrador",
-        rol=rol_actual or x_rol_actual or "Dueño",
+        sucursal_id=suc_id,
         accion="ELIMINAR_PERSONAL",
         detalle=f"Colaborador eliminado: {objetivo.get('nombre')} ({objetivo.get('rol')})",
     )
@@ -2772,35 +2770,45 @@ def eliminar_usuario_personal(
     }
 
 
-
 @router.post("/checkout")
 @router.post("/asistencias/checkout")
 def registrar_checkout(
     payload: CheckOutRequest,
-    organizacion_id: Optional[str] = Query(default=None),
-    sucursal_id: Optional[str] = Query(default=None),
-    x_organizacion_id: Optional[str] = Header(default=None),
-    x_sucursal_id: Optional[str] = Header(default=None),
+    ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Registra la hora de salida y el monto de corte de caja en la tabla asistencias.
     """
-    ctx = _resolver_contexto(
-        db,
-        organizacion_id or payload.organizacion_id,
-        sucursal_id or payload.sucursal_id,
-        x_organizacion_id,
-        x_sucursal_id,
-    )
-    org_id, suc_id = ctx["organizacion_id"], ctx["sucursal_id"]
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
     asistencias_repo = BranchRepository(db, "asistencias", org_id, suc_id)
 
+    usuario_real_id = (
+        ctx.impersonated_by.get("usuario_id")
+        if (ctx.is_impersonating and ctx.impersonated_by)
+        else ctx.usuario_id
+    )
+    usuario_objetivo_id = payload.usuario_id or usuario_real_id
+    if (
+        usuario_objetivo_id
+        and str(usuario_objetivo_id) != str(usuario_real_id)
+        and not ctx.has_activity("cfg_gestion_personal", "operacion")
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Solo puedes registrar el Check-Out de tu propio turno.",
+        )
+
+    monto_corte = float(payload.monto_corte_caja or 0.0)
+    if monto_corte != 0.0 and not ctx.has_activity("caja_corte_turno", "operacion"):
+        monto_corte = 0.0
+
     asistencia_id = payload.asistencia_id
-    if not asistencia_id and payload.usuario_id:
+    if not asistencia_id and usuario_objetivo_id:
         abiertas = (
             asistencias_repo.query("*")
-            .eq("usuario_id", payload.usuario_id)
+            .eq("usuario_id", usuario_objetivo_id)
             .is_("hora_salida", "null")
             .order("hora_entrada", desc=True)
             .limit(1)
@@ -2809,7 +2817,7 @@ def registrar_checkout(
         if abiertas.data:
             asistencia_id = abiertas.data[0]["id"]
 
-    if not asistencia_id:
+    if not asistencia_id and ctx.has_activity("cfg_gestion_personal", "operacion"):
         ultimas = (
             asistencias_repo.query("*")
             .is_("hora_salida", "null")
@@ -2831,21 +2839,216 @@ def registrar_checkout(
         asistencia_id,
         {
             "hora_salida": ahora_iso,
-            "monto_corte_caja": payload.monto_corte_caja,
+            "monto_corte_caja": monto_corte,
         },
     )
 
-    SecurityManager.registrar_auditoria(
+    ctx.registrar_auditoria(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario=payload.usuario_actual or "Sistema",
-        rol=payload.rol_actual or "Operativo",
+        sucursal_id=suc_id,
         accion="CHECKOUT_ASISTENCIA",
-        detalle=f"Salida de turno registrada (corte de caja=${payload.monto_corte_caja})",
+        detalle=f"Salida de turno registrada (corte de caja=${monto_corte})",
     )
 
     return {
         "asistencia": actualizada,
         "mensaje": "Salida y corte de caja registrados correctamente.",
     }
+
+
+# -------------------------------------------------------------------------
+# 8. AUTORIZACIONES REMOTAS DE SUPERVISOR (APROBACIÓN EN LÍNEA / CELULAR)
+# -------------------------------------------------------------------------
+@router.post("/autorizaciones/solicitar")
+def solicitar_autorizacion_remota(
+    payload: AutorizacionSolicitarRequest,
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Permite a cualquier operador (ej. Cajero) solicitar aprobación remota en línea
+    al Dueño o Administrador (desde su celular o computadora) para ejecutar una acción sensible
+    como cancelar una cita o revertir un cobro en caja.
+    """
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+
+    resumen = (payload.resumen or "").strip()
+    if not resumen and payload.accion in ("cancelar_cita", "revertir_cobro_cita", "editar_precio_cita"):
+        try:
+            citas_repo = BranchRepository(db, "citas", org_id, suc_id)
+            cita = citas_repo.get_by_id(payload.recurso_id)
+            if cita:
+                resumen = (
+                    f"{cita.get('servicio', 'Cita')} · {str(cita.get('fecha_hora', ''))[:16].replace('T', ' ')} "
+                    f"· ${float(cita.get('precio') or 0):.2f} ({cita.get('estado', 'Programada')})"
+                )
+        except Exception:
+            pass
+
+    solicitud = AutorizacionesService.crear_solicitud(
+        db=db,
+        org_id=org_id,
+        sucursal_id=suc_id,
+        solicitante_id=ctx.usuario_id,
+        solicitante_nombre=ctx.usuario_nombre,
+        solicitante_rol=ctx.rol,
+        accion=payload.accion,
+        recurso_id=payload.recurso_id,
+        motivo=payload.motivo or "",
+        resumen=resumen,
+        payload_accion=payload.payload_accion,
+    )
+
+    ctx.registrar_auditoria(
+        db=db,
+        sucursal_id=suc_id,
+        accion="SOLICITAR_AUTORIZACION_REMOTA",
+        detalle=(
+            f"Solicitó aprobación remota [{solicitud['id'][:8]}] para {solicitud['accion']} "
+            f"(recurso={solicitud['recurso_id']}) · Motivo: {solicitud['motivo']}"
+        ),
+    )
+
+    # No exponer el código OTP al solicitante antes de que un supervisor lo apruebe
+    solicitud_operador = {k: v for k, v in solicitud.items() if k != "codigo_aprobacion"}
+    return {
+        "solicitud": solicitud_operador,
+        "mensaje": "Solicitud enviada al Dueño/Supervisor. Puedes esperar su aprobación en línea desde su celular.",
+    }
+
+
+@router.get("/autorizaciones/pendientes")
+def listar_autorizaciones_remotas(
+    solo_pendientes: bool = Query(default=False),
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    - Para Dueño/Administrador real: devuelve todas las solicitudes de su organización
+      (incluyendo el código OTP para aprobación rápida desde celular).
+    - Para operadores (Cajero, Recepcionista, etc.): devuelve únicamente sus propias solicitudes
+      sin revelar códigos OTP no aprobados.
+    """
+    es_sup = ctx.es_supervisor_real()
+    todas = AutorizacionesService.listar_solicitudes(
+        db=db,
+        org_id=ctx.organizacion_id,
+        solicitante_id=None if es_sup else ctx.usuario_id,
+        solo_pendientes=solo_pendientes,
+    )
+
+    if es_sup:
+        lista_resp = todas
+    else:
+        lista_resp = [
+            (s if s.get("estado") == "aprobada" else {k: v for k, v in s.items() if k != "codigo_aprobacion"})
+            for s in todas
+        ]
+
+    pendientes_count = sum(1 for s in lista_resp if s.get("estado") == "pendiente")
+    return {
+        "es_supervisor": es_sup,
+        "pendientes_count": pendientes_count,
+        "solicitudes": lista_resp,
+        "total": len(lista_resp),
+    }
+
+
+@router.post("/autorizaciones/{solicitud_id}/resolver")
+def resolver_autorizacion_remota(
+    solicitud_id: str,
+    payload: AutorizacionResolverRequest,
+    ctx: SessionContext = Depends(require_supervisor(allow_impersonated=False)),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Permite a un Dueño o Administrador real aprobar o rechazar con 1 toque (desde celular o PC)
+    una solicitud pendiente de su organización. Si `ejecutar_accion=True` y se aprueba una
+    cancelación o reversión de cita, la aplica de inmediato y registra trazabilidad completa.
+    """
+    org_id = ctx.organizacion_id
+    existente = AutorizacionesService.obtener_por_id(db, org_id, solicitud_id)
+    if not existente:
+        raise HTTPException(status_code=404, detail="Solicitud de autorización no encontrada.")
+    if existente.get("estado") != "pendiente":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Esta solicitud ya fue procesada (estado actual: {existente.get('estado')}).",
+        )
+
+    dec = (payload.decision or "").strip().lower()
+    es_aprobacion = dec in ("aprobar", "aprobada", "approve")
+    suc_sol = str(existente.get("sucursal_id") or ctx.sucursal_id)
+    accion_sol = str(existente.get("accion") or "")
+    recurso_id = str(existente.get("recurso_id") or "")
+    accion_ejecutada = False
+    resultado_accion: Optional[Dict[str, Any]] = None
+
+    if es_aprobacion and payload.ejecutar_accion and accion_sol in ("cancelar_cita", "revertir_cobro_cita"):
+        citas_repo = BranchRepository(db, "citas", org_id, suc_sol)
+        cita = citas_repo.get_by_id(recurso_id)
+        if cita:
+            es_no_asistio = accion_sol == "revertir_cobro_cita"
+            notas_limpias = _limpiar_tag_no_asistio(cita.get("notas_servicio"))
+            nuevas_notas = _construir_notas_con_tags(
+                notas_limpias,
+                no_asistio=es_no_asistio,
+                etapa_estancia="No asistió" if es_no_asistio else "Cancelada",
+            )
+            cita_actualizada = citas_repo.update(
+                recurso_id,
+                {"estado": "Cancelada", "notas_servicio": nuevas_notas},
+            )
+            caja_repo = BranchRepository(db, "caja", org_id, suc_sol)
+            existentes_caja = caja_repo.query("*").eq("cita_id", recurso_id).execute().data or []
+            for mov in existentes_caja:
+                if mov.get("id"):
+                    caja_repo.delete(mov["id"])
+            visitas_actuales = _sincronizar_visitas_mascota(db, org_id, cita.get("mascota_id"))
+            accion_ejecutada = True
+            resultado_accion = {
+                "cita": cita_actualizada,
+                "visitas_acumuladas_mascota": visitas_actuales,
+                "cobros_revertidos": len(existentes_caja),
+            }
+
+    resuelta = AutorizacionesService.resolver_solicitud(
+        db=db,
+        org_id=org_id,
+        solicitud_id=solicitud_id,
+        decision="aprobar" if es_aprobacion else "rechazar",
+        supervisor_id=ctx.usuario_id,
+        supervisor_nombre=ctx.usuario_nombre,
+        supervisor_rol=ctx.rol,
+        nota_supervisor=payload.nota_supervisor or "",
+        marcar_consumida=accion_ejecutada,
+    )
+
+    accion_audit = (
+        "AUTORIZACION_REMOTA_APROBADA" if es_aprobacion else "AUTORIZACION_REMOTA_RECHAZADA"
+    )
+    ctx.registrar_auditoria(
+        db=db,
+        sucursal_id=suc_sol,
+        accion=accion_audit,
+        detalle=(
+            f"Solicitud [{solicitud_id[:8]}] ({accion_sol}, recurso={recurso_id}) de "
+            f"{existente.get('solicitante_nombre')} ({existente.get('solicitante_rol')}) "
+            f"{'APROBADA' if es_aprobacion else 'RECHAZADA'}"
+            f"{' y ejecutada automáticamente' if accion_ejecutada else ''}"
+            f"{f' · Nota: {payload.nota_supervisor}' if payload.nota_supervisor else ''}"
+        ),
+    )
+
+    return {
+        "solicitud": resuelta,
+        "accion_ejecutada": accion_ejecutada,
+        "resultado_accion": resultado_accion,
+        "mensaje": (
+            "Solicitud aprobada y ejecutada correctamente."
+            if (es_aprobacion and accion_ejecutada)
+            else ("Solicitud aprobada. El operador ya puede completar la operación." if es_aprobacion else "Solicitud rechazada.")
+        ),
+    }
+

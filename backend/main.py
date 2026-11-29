@@ -14,7 +14,7 @@ from backend.routers import auth, operativo, superadmin
 app = FastAPI(
     title="furgo.mx API",
     description="Backend POO Multi-Tenant, Multi-Sucursal y Consola Super Admin de furgo.mx para gestión de estéticas caninas",
-    version="0.5.0",
+    version="0.5.1",
 )
 
 app.add_middleware(
@@ -45,7 +45,7 @@ def healthcheck():
     """Endpoint de verificación de estado del servicio."""
     return {
         "status": "ok",
-        "version": "0.5.0",
+        "version": "0.5.1",
         "service": "furgo-mx-backend",
     }
 

@@ -5,9 +5,27 @@ from fastapi.testclient import TestClient
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-furgo-seed-2026")
 
 from backend.core.database import get_db
+from backend.core.security import SecurityManager
 from backend.main import app
 from backend.scripts.seed_demo_tenants import DEMO_TENANTS, generar_sql_seed, seed_demo_tenants
 from backend.tests.test_cuotas import FakeSupabaseClient
+
+
+def _headers_dueno(db: FakeSupabaseClient, org: dict) -> dict:
+    suc = next(s for s in db.tables["sucursales"] if s["organizacion_id"] == org["id"])
+    usr = next(
+        (u for u in db.tables["usuarios_crm"] if u["organizacion_id"] == org["id"] and u.get("rol") == "Dueño"),
+        {"id": org["id"], "nombre": f"Dueño ({org['nombre']})", "rol": "Dueño"},
+    )
+    token, _ = SecurityManager.generar_jwt_sesion(
+        org_id=org["id"],
+        sucursal_id=suc["id"],
+        usuario_id=usr["id"],
+        usuario_nombre=usr["nombre"],
+        rol="Dueño",
+        plan_nombre=org.get("plan", "Pro"),
+    )
+    return {"Authorization": f"Bearer {token}"}
 
 
 def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
@@ -42,7 +60,7 @@ def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
         huellitas = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Huellitas del Barrio")
         r_cli = client.post(
             "/api/clientes",
-            headers={"X-Organizacion-Id": huellitas["id"]},
+            headers=_headers_dueno(db, huellitas),
             json={"nombre": "Cliente Extra", "telefono": "5500009999"},
         )
         assert r_cli.status_code == 403
@@ -52,10 +70,9 @@ def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
 
         # Escenario 2: Patitas Express CDMX (Freemium 2/2 usuarios) -> 403 QUOTA_EXCEEDED -> recomienda Básico
         patitas = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Patitas Express CDMX")
-        suc_patitas = next(s for s in db.tables["sucursales"] if s["organizacion_id"] == patitas["id"])
         r_usr = client.post(
             "/api/personal",
-            headers={"X-Organizacion-Id": patitas["id"], "X-Sucursal-Id": suc_patitas["id"]},
+            headers=_headers_dueno(db, patitas),
             json={"nombre": "Extra Estilista", "rol": "Estilista", "pin": "9999"},
         )
         assert r_usr.status_code == 403
@@ -67,7 +84,7 @@ def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
         peludos = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Peludos Royal Mérida")
         r_suc = client.post(
             "/api/sucursales",
-            headers={"X-Organizacion-Id": peludos["id"]},
+            headers=_headers_dueno(db, peludos),
             json={"nombre": "Sucursal 6 Norte", "direccion": "Mérida"},
         )
         assert r_suc.status_code == 403
@@ -133,6 +150,11 @@ def test_superadmin_impersonate_organizacion_y_sucursal():
         assert body["usuario"]["rol"] == "Dueño"
         assert "pin" not in body["usuario"]
         assert body["token"]
+
+        # Verificar que el JWT emitido por SuperAdmin Impersonate funciona contra endpoints RBAC
+        res_cuotas = client.get("/api/cuotas", headers={"Authorization": f"Bearer {body['token']}"})
+        assert res_cuotas.status_code == 200
+        assert res_cuotas.json()["organizacion_id"] == club["id"]
 
         # Verificar registro en auditoría
         aud = [

@@ -2,10 +2,12 @@ import hashlib
 import hmac
 import re
 from typing import Any, Dict, List, Optional
+import jwt
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from pydantic import BaseModel
 from supabase import Client
 from backend.core.database import get_db
+from backend.core.rbac import SessionContext, _validar_admin_impersonate, get_current_session
 from backend.core.security import SecurityManager
 from backend.repositories.base import BranchRepository
 from backend.schemas.operativo import PinLoginRequest
@@ -128,17 +130,40 @@ def obtener_contexto_inicial(
 def listar_usuarios_sucursal(
     sucursal_id: str,
     organizacion_id: Optional[str] = Query(default=None),
+    authorization: Optional[str] = Header(default=None),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
-    """Lista los usuarios activos asignados a una sucursal específica."""
+    """Lista los usuarios activos asignados a una sucursal específica (requiere JWT válido del mismo tenant)."""
+    if not authorization or not authorization.strip():
+        raise HTTPException(
+            status_code=401,
+            detail="Se requiere autorización JWT para consultar los colaboradores de la sucursal.",
+        )
+    try:
+        token_payload = SecurityManager.verificar_jwt_organizacion(authorization)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="Token expirado. Inicia sesión nuevamente.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Token inválido.")
+
+    org_id_token = str(
+        token_payload.get("org_id") or token_payload.get("organizacion_id") or ""
+    ).strip()
+    if not org_id_token:
+        raise HTTPException(status_code=401, detail="Token sin organización válida.")
+    if organizacion_id and organizacion_id.strip() != org_id_token:
+        raise HTTPException(
+            status_code=403,
+            detail="Acceso denegado: no puedes consultar usuarios de otra organización.",
+        )
+
     query = (
         db.table("usuarios_crm")
         .select("*")
         .eq("sucursal_id", sucursal_id)
+        .eq("organizacion_id", org_id_token)
         .eq("activo", True)
     )
-    if organizacion_id:
-        query = query.eq("organizacion_id", organizacion_id)
 
     res = query.order("nombre").execute()
     usuarios = [
@@ -156,7 +181,7 @@ def _construir_sesion_completa(
 ) -> Dict[str, Any]:
     """
     Resuelve estado de suscripción (Activa vs Suspendida por falta de pago), sucursal activa,
-    registra entrada en asistencias (si la cuenta está activa) y bitácora, y devuelve el payload de sesión.
+    registra entrada en asistencias (si la cuenta está activa) y bitácora, y devuelve el payload de sesión con JWT firmado.
     """
     usuario = SecurityManager.normalizar_usuario_crm(usuario, ocultar_pin=False)
     estado_org = str(org.get("estado_suscripcion") or org.get("estado") or "Activa").strip()
@@ -224,12 +249,21 @@ def _construir_sesion_completa(
     org_clean = {k: v for k, v in org.items() if k != "password_hash"}
     perfiles = PerfilesPermisosService.obtener_perfiles(db, org["id"])
     plan_nombre = org.get("plan_nombre") or org.get("plan") or "Pro"
-    jwt_token = SecurityManager.generar_jwt_organizacion(str(org["id"]), str(plan_nombre))
+    jwt_token, expira_en = SecurityManager.generar_jwt_sesion(
+        org_id=str(org["id"]),
+        sucursal_id=str(sucursal["id"]),
+        usuario_id=str(usuario.get("id") or org["id"]),
+        usuario_nombre=str(usuario.get("nombre") or "Usuario"),
+        rol=str(usuario.get("rol") or "Estilista"),
+        plan_nombre=str(plan_nombre),
+        is_impersonating=False,
+    )
 
     return {
         "autenticado": True,
         "ok": True,
         "token": jwt_token,
+        "token_expires_at": expira_en.isoformat(),
         "estado": estado_org,
         "cuenta_bloqueada": cuenta_bloqueada,
         "motivo_bloqueo": motivo_bloqueo,
@@ -599,52 +633,182 @@ def login_unificado_tenant(
 @router.post("/auth/impersonate")
 def registrar_impersonate(
     payload: Dict[str, Any] = Body(...),
+    ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    Permite a un Administrador o Dueño iniciar o finalizar la simulación (Impersonate)
-    de otro colaborador o rol del tenant, registrando el evento en la bitácora de auditoría.
+    Permite a un Administrador o Dueño autenticado iniciar o finalizar la simulación (Impersonate)
+    de otro colaborador o rol del mismo tenant, emitiendo un token JWT temporal firmado (30 min)
+    y registrando el evento con identidad verificada en `bitacora_auditoria`.
     """
-    accion = str(payload.get("accion") or "iniciar").lower()
-    org_id = payload.get("organizacion_id")
-    suc_id = payload.get("sucursal_id")
-    admin_nombre = payload.get("admin_nombre") or "Administrador"
-    admin_rol = payload.get("admin_rol") or "Dueño"
-    target_nombre = payload.get("target_nombre") or "Colaborador"
-    target_rol = payload.get("target_rol") or "Estilista"
+    accion = str(payload.get("accion") or "iniciar").strip().lower()
+    org_id = ctx.organizacion_id
+    suc_id = ctx.sucursal_id
 
-    if admin_rol not in ("Dueño", "Administrador"):
-        raise HTTPException(
-            status_code=403,
-            detail="Solo un Dueño o Administrador puede utilizar la función Impersonate.",
+    # Determinar identidad real del administrador (nunca del body del cliente)
+    if ctx.is_impersonating and ctx.impersonated_by:
+        admin_real = {
+            "usuario_id": str(ctx.impersonated_by.get("usuario_id") or ""),
+            "usuario_nombre": str(ctx.impersonated_by.get("usuario_nombre") or "Administrador"),
+            "rol": str(ctx.impersonated_by.get("rol") or "Administrador"),
+        }
+        puede_impersonate = _validar_admin_impersonate(db, org_id, admin_real)
+    else:
+        admin_real = {
+            "usuario_id": ctx.usuario_id,
+            "usuario_nombre": ctx.usuario_nombre,
+            "rol": ctx.rol,
+        }
+        puede_impersonate = (
+            ctx.es_supervisor_real()
+            or ctx.has_activity("cfg_perfiles_permisos", "edicion_total")
         )
 
-    if org_id and suc_id:
-        if accion == "salir":
-            SecurityManager.registrar_auditoria(
-                db=db,
-                org_id=org_id,
-                suc_id=suc_id,
-                usuario=admin_nombre,
-                rol=admin_rol,
-                accion="IMPERSONATE_FIN",
-                detalle=f"Finalizó simulación (Impersonate) y regresó a perfil {admin_rol}",
+    if not puede_impersonate:
+        ctx.registrar_auditoria(
+            db=db,
+            accion="ACCESO_DENEGADO",
+            detalle=f"Intento no autorizado de usar Impersonate por '{ctx.usuario_nombre}' ({ctx.rol})",
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="Solo un Dueño, Administrador o perfil con edición total de permisos puede utilizar Impersonate.",
+        )
+
+    if accion == "salir":
+        if not ctx.is_impersonating or not ctx.impersonated_by:
+            raise HTTPException(
+                status_code=400,
+                detail="No hay una sesión de Impersonate activa para finalizar.",
             )
-        else:
-            SecurityManager.registrar_auditoria(
-                db=db,
-                org_id=org_id,
-                suc_id=suc_id,
-                usuario=admin_nombre,
-                rol=admin_rol,
-                accion="IMPERSONATE_INICIO",
-                detalle=f"Inició modo Impersonate viendo como '{target_nombre}' ({target_rol})",
+
+        # Re-emitir token normal de sesión para el administrador original verificado
+        restored_token, expira_en = SecurityManager.generar_jwt_sesion(
+            org_id=org_id,
+            sucursal_id=suc_id,
+            usuario_id=admin_real["usuario_id"],
+            usuario_nombre=admin_real["usuario_nombre"],
+            rol=admin_real["rol"],
+            plan_nombre=ctx.plan_nombre,
+            is_impersonating=False,
+        )
+
+        SecurityManager.registrar_auditoria(
+            db=db,
+            org_id=org_id,
+            suc_id=suc_id,
+            usuario=admin_real["usuario_nombre"],
+            rol=admin_real["rol"],
+            accion="IMPERSONATE_FIN",
+            detalle=f"Finalizó simulación (Impersonate) de '{ctx.usuario_nombre}' ({ctx.rol}) y regresó a perfil {admin_real['rol']}",
+        )
+
+        return {
+            "ok": True,
+            "accion": "salir",
+            "token": restored_token,
+            "token_expires_at": expira_en.isoformat(),
+            "usuario": {
+                "id": admin_real["usuario_id"],
+                "nombre": admin_real["usuario_nombre"],
+                "rol": admin_real["rol"],
+            },
+            "is_impersonating": False,
+        }
+
+    # --- INICIAR IMPERSONATE (emitir token temporal de 30 minutos) ---
+    target_usuario_id = str(payload.get("target_usuario_id") or "").strip()
+    es_rol_virtual = bool(payload.get("es_rol_virtual"))
+    target_nombre = str(payload.get("target_nombre") or "").strip()
+    target_rol = str(payload.get("target_rol") or "").strip()
+    target_suc_id = suc_id
+
+    if target_usuario_id and not es_rol_virtual:
+        usr_res = (
+            db.table("usuarios_crm")
+            .select("*")
+            .eq("id", target_usuario_id)
+            .eq("organizacion_id", org_id)
+            .limit(1)
+            .execute()
+        )
+        if not usr_res.data:
+            raise HTTPException(
+                status_code=404,
+                detail="El colaborador seleccionado no existe en tu organización.",
             )
+        target_norm = SecurityManager.normalizar_usuario_crm(usr_res.data[0], ocultar_pin=True)
+        if not target_norm.get("activo", True):
+            raise HTTPException(
+                status_code=400,
+                detail="No es posible simular un colaborador inactivo.",
+            )
+        target_nombre = str(target_norm.get("nombre") or "Colaborador")
+        target_rol = str(target_norm.get("rol") or "Estilista")
+        if target_norm.get("sucursal_id"):
+            target_suc_id = str(target_norm["sucursal_id"])
+    else:
+        if not target_rol:
+            raise HTTPException(
+                status_code=400,
+                detail="Debes especificar el perfil o colaborador a simular.",
+            )
+        perfiles_org = PerfilesPermisosService.obtener_perfiles(db, org_id)
+        perfil_encontrado = next(
+            (p for p in perfiles_org if p["nombre"].lower() == target_rol.lower()),
+            None,
+        )
+        if not perfil_encontrado:
+            raise HTTPException(
+                status_code=404,
+                detail=f"El perfil '{target_rol}' no existe en la matriz de tu organización.",
+            )
+        target_rol = perfil_encontrado["nombre"]
+        target_usuario_id = admin_real["usuario_id"]
+        target_nombre = target_nombre or f"Perfil {target_rol}"
+
+    # Evitar escalación: un Administrador que no es Dueño no puede impersonar al rol Dueño
+    if target_rol.strip().lower() == "dueño" and admin_real["rol"].strip().lower() != "dueño":
+        raise HTTPException(
+            status_code=403,
+            detail="Solo el Dueño puede simular una sesión con perfil Dueño.",
+        )
+
+    minutos_ttl = SecurityManager.JWT_IMPERSONATE_EXPIRATION_MINUTES
+    temp_token, expira_en = SecurityManager.generar_jwt_sesion(
+        org_id=org_id,
+        sucursal_id=target_suc_id,
+        usuario_id=target_usuario_id,
+        usuario_nombre=target_nombre,
+        rol=target_rol,
+        plan_nombre=ctx.plan_nombre,
+        is_impersonating=True,
+        impersonated_by=admin_real,
+        expires_minutes=minutos_ttl,
+    )
+
+    SecurityManager.registrar_auditoria(
+        db=db,
+        org_id=org_id,
+        suc_id=target_suc_id,
+        usuario=admin_real["usuario_nombre"],
+        rol=admin_real["rol"],
+        accion="IMPERSONATE_INICIO",
+        detalle=f"Inició modo Impersonate con token temporal ({minutos_ttl} min) viendo como '{target_nombre}' ({target_rol})",
+    )
 
     return {
         "ok": True,
-        "accion": accion,
+        "accion": "iniciar",
+        "token": temp_token,
+        "expires_in_minutes": minutos_ttl,
+        "token_expires_at": expira_en.isoformat(),
+        "target_usuario_id": target_usuario_id,
         "target_nombre": target_nombre,
         "target_rol": target_rol,
+        "sucursal_id": target_suc_id,
+        "is_impersonating": True,
+        "original_admin": admin_real,
     }
+
 

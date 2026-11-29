@@ -172,8 +172,20 @@ def client(fake_db: FakeSupabaseClient) -> TestClient:
     return TestClient(app)
 
 
+def _auth_headers(org_id: str = "org-1", suc_id: str = "suc-1", plan: str = "Freemium") -> Dict[str, str]:
+    token, _ = SecurityManager.generar_jwt_sesion(
+        org_id=org_id,
+        sucursal_id=suc_id,
+        usuario_id="usr-1",
+        usuario_nombre="Dueño Demo",
+        rol="Dueño",
+        plan_nombre=plan,
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
 def test_resumen_cuotas_por_plan(client: TestClient):
-    res = client.get("/api/cuotas", headers={"X-Organizacion-Id": "org-1"})
+    res = client.get("/api/cuotas", headers=_auth_headers())
     assert res.status_code == 200
     body = res.json()
     assert body["plan_actual"] == "Freemium"
@@ -198,7 +210,7 @@ def test_resumen_cuotas_por_plan(client: TestClient):
 def test_cuota_clientes_permite_hasta_limite_y_bloquea_con_403_estructurado(
     client: TestClient, fake_db: FakeSupabaseClient
 ):
-    headers = {"X-Organizacion-Id": "org-1", "X-Sucursal-Id": "suc-1"}
+    headers = _auth_headers()
 
     # 2do cliente: permitido (1 -> 2, límite 2)
     r_ok = client.post(
@@ -234,7 +246,7 @@ def test_cuota_clientes_permite_hasta_limite_y_bloquea_con_403_estructurado(
 
 
 def test_cuota_usuarios_permite_hasta_limite_y_bloquea_con_403_estructurado(client: TestClient):
-    headers = {"X-Organizacion-Id": "org-1", "X-Sucursal-Id": "suc-1"}
+    headers = _auth_headers()
 
     # 2do colaborador: permitido (1 -> 2, límite 2)
     r_ok = client.post(
@@ -262,7 +274,7 @@ def test_cuota_usuarios_permite_hasta_limite_y_bloquea_con_403_estructurado(clie
 def test_cuota_sucursales_bloquea_en_operativo_y_superadmin_con_403(
     client: TestClient, fake_db: FakeSupabaseClient
 ):
-    headers = {"X-Organizacion-Id": "org-1", "X-Sucursal-Id": "suc-1"}
+    headers = _auth_headers()
 
     # Ya existe 1 sucursal y max_sucursales == 1 -> bloqueado en /api/sucursales
     r_op = client.post(
@@ -307,8 +319,7 @@ def test_resolucion_organizacion_desde_jwt_y_fallback_limites_default(
     fake_db.tables["organizaciones"][0]["max_usuarios"] = None
     fake_db.tables["organizaciones"][0]["max_clientes"] = None
 
-    token = SecurityManager.generar_jwt_organizacion("org-1", "Básico")
-    res = client.get("/api/cuotas", headers={"Authorization": f"Bearer {token}"})
+    res = client.get("/api/cuotas", headers=_auth_headers(plan="Básico"))
     assert res.status_code == 200
     body = res.json()
     assert body["organizacion_id"] == "org-1"

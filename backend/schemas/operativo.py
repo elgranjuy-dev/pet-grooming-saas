@@ -62,6 +62,17 @@ class CitaCompletar(ContextoOperativoMixin):
     estilista: Optional[str] = None
     notas_servicio: Optional[str] = None
     etapa_estancia: Optional[str] = None
+    supervisor_pin: Optional[str] = None
+    autorizacion_id: Optional[str] = None
+    codigo_aprobacion: Optional[str] = None
+    motivo_autorizacion: Optional[str] = None
+
+
+class CitaNoAsistioRequest(ContextoOperativoMixin):
+    supervisor_pin: Optional[str] = None
+    autorizacion_id: Optional[str] = None
+    codigo_aprobacion: Optional[str] = None
+    motivo_autorizacion: Optional[str] = None
 
 
 class CitaUpdate(ContextoOperativoMixin):
@@ -73,7 +84,10 @@ class CitaUpdate(ContextoOperativoMixin):
     estado: Optional[str] = None
     etapa_estancia: Optional[str] = None
     notas_servicio: Optional[str] = None
-
+    supervisor_pin: Optional[str] = None
+    autorizacion_id: Optional[str] = None
+    codigo_aprobacion: Optional[str] = None
+    motivo_autorizacion: Optional[str] = None
 
 
 class CajaManualCreate(ContextoOperativoMixin):
@@ -82,6 +96,24 @@ class CajaManualCreate(ContextoOperativoMixin):
     metodo_pago: str = "Efectivo"
     estilista: Optional[str] = "General"
     cita_id: Optional[str] = None
+    supervisor_pin: Optional[str] = None
+    autorizacion_id: Optional[str] = None
+    codigo_aprobacion: Optional[str] = None
+    motivo_autorizacion: Optional[str] = None
+
+
+class AutorizacionSolicitarRequest(ContextoOperativoMixin):
+    accion: str = "cancelar_cita"
+    recurso_id: str
+    motivo: Optional[str] = ""
+    resumen: Optional[str] = ""
+    payload_accion: Optional[Dict[str, Any]] = None
+
+
+class AutorizacionResolverRequest(ContextoOperativoMixin):
+    decision: str = "aprobar"  # aprobar | rechazar
+    nota_supervisor: Optional[str] = ""
+    ejecutar_accion: Optional[bool] = True
 
 
 class ProductoCreate(ContextoOperativoMixin):

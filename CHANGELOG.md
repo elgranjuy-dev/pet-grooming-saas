@@ -2,6 +2,21 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.5.1] - 2026-11-29 - Blindaje RBAC en Backend (Tarea 2.2), Tokens Temporales de Impersonate y Aprobaciones Remotas
+
+### Added
+- `backend/core/rbac.py`: Dependencias FastAPI de autenticación JWT multi-tenant (`get_current_session`), aislamiento estricto por `organizacion_id`/`sucursal_id`, Kill-Switch por petición, refresco en vivo de estado/rol desde `usuarios_crm` y cumplimiento dinámico en servidor de la Matriz de Perfiles y Permisos del tenant (`require_activity`, `require_any_activity`, `require_supervisor`).
+- `backend/services/autorizaciones.py`: Servicio de solicitudes de autorización remota en línea (`AutorizacionesService`) con TTL de 30 minutos y código OTP de 6 dígitos de un solo uso para aprobación desde celular o PC.
+- `backend/routers/operativo.py`: Endpoints `POST /api/autorizaciones/solicitar`, `GET /api/autorizaciones/pendientes` y `POST /api/autorizaciones/{solicitud_id}/resolver` para aprobar/rechazar operaciones críticas con 1 toque desde cualquier dispositivo.
+- `frontend/index.html`, `frontend/js/App.js` y `frontend/js/views/AgendaView.js`: Modal dual de **Autorización de Supervisor** (PIN inmediato / Código OTP de 6 dígitos o Solicitud Online en vivo) y bandeja **Autorizaciones Remotas** con badge en tiempo real para Dueño/Administrador.
+- `backend/tests/test_rbac_security.py`: Suite automatizada de 9 pruebas de seguridad (401/403, IDOR cross-tenant, Kill-Switch, RBAC dinámico, anti-escalación, PIN de supervisor, aprobación remota móvil, OTP de un solo uso, Impersonate con token temporal y revocación en vivo).
+
+### Changed
+- `backend/core/security.py`: Emisión de JWT de sesión completa (`generar_jwt_sesion`) incluyendo `usuario_id`, `rol`, `sucursal_id` y soporte para tokens temporales de Impersonate (30 min) con `impersonated_by` firmado, además de `validar_pin_supervisor`.
+- `backend/routers/auth.py` y `backend/routers/superadmin.py`: Protección JWT en `GET /api/sucursales/{sucursal_id}/usuarios`, endurecimiento de `POST /api/auth/impersonate` con tokens temporales de 30 min y emisión de JWT de sesión completa en SuperAdmin Impersonate.
+- `backend/routers/operativo.py`: Protección integral de todos los endpoints operativos (incluidos `/api/cuotas` y `/api/sucursales`) con dependencias RBAC, bloqueo de cancelaciones/reversiones/descuentos/ajustes negativos sin autorización de Supervisor, blindaje anti-escalación en `/personal` y `/perfiles*`, y registro inmutable en `bitacora_auditoria` usando siempre la identidad verificada del JWT.
+- `frontend/js/core/ApiClient.js` y `frontend/js/core/SessionManager.js`: Propagación unificada de códigos estructurados de error (`SUPERVISOR_AUTH_REQUIRED` y `QUOTA_EXCEEDED`), adopción de tokens temporales firmados en Impersonate y prioridad del JWT de sesión de usuario al iniciar sesión.
+
 ## [v0.5.0] - 2026-11-29 - Motor de Cuotas por Plan y Modal de Actualización (Upgrade) (Tarea 2.3)
 
 ### Added
