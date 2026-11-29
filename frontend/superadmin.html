@@ -365,10 +365,17 @@
             <h2 class="text-lg font-extrabold text-slate-900 leading-tight">Gestión de Suscripción, Cuotas y Sucursales por Cliente</h2>
             <p class="text-[11px] text-slate-500">Modifica el plan contratado, amplía límites o agrega nuevas sucursales a un cliente existente.</p>
           </div>
-          <select id="tenant-manage-select"
-            class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm">
-            <option value="">Selecciona una organización...</option>
-          </select>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="tenant-manage-select"
+              class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 shadow-sm">
+              <option value="">Selecciona una organización...</option>
+            </select>
+            <button id="btn-sa-impersonate-selected" type="button"
+              class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs shadow-sm transition inline-flex items-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-user-secret"></i>
+              <span>Impersonate Empresa</span>
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -496,6 +503,6 @@
     </main>
   </div>
 
-  <script type="module" src="./js/SuperAdminApp.js"></script>
+  <script type="module" src="./js/SuperAdminApp.js?v=0.9.8"></script>
 </body>
 </html>

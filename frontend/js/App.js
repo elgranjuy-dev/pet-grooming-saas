@@ -6,7 +6,7 @@
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
 import { ApiClient } from './core/ApiClient.js?v=0.9.7';
-import { SessionManager } from './core/SessionManager.js?v=0.9.6';
+import { SessionManager } from './core/SessionManager.js?v=0.9.8';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.7';
 import { DashboardView } from './views/DashboardView.js?v=0.9.5';
@@ -189,32 +189,63 @@ export class App {
   actualizarBannerImpersonate() {
     const s = this.session.getSession();
     const banner = document.getElementById('impersonate-banner');
+    const modeBadgeEl = document.getElementById('impersonate-banner-mode-badge');
+    const orgWrapEl = document.getElementById('impersonate-banner-org-wrap');
+    const orgNameEl = document.getElementById('impersonate-banner-org-name');
     const targetNameEl = document.getElementById('impersonate-banner-target-name');
     const targetRoleEl = document.getElementById('impersonate-banner-target-role');
     const adminNameEl = document.getElementById('impersonate-banner-admin-name');
+    const btnExitUserTop = document.getElementById('btn-exit-impersonate-top');
+    const btnExitSuperAdmin = document.getElementById('btn-exit-superadmin-impersonate');
     const btnOpenSidebar = document.getElementById('btn-open-impersonate');
     const labelSidebar = document.getElementById('label-btn-impersonate');
 
     const isImp = this.session.isImpersonating();
+    const isSuperAdminImp = this.session.isSuperAdminImpersonating();
+    const mostrarBanner = isImp || isSuperAdminImp;
 
     if (banner) {
-      banner.classList.toggle('hidden', !isImp);
+      banner.classList.toggle('hidden', !mostrarBanner);
     }
 
-    if (isImp && s) {
+    if (mostrarBanner && s) {
+      if (modeBadgeEl) {
+        modeBadgeEl.innerHTML = isSuperAdminImp
+          ? '<i class="fa-solid fa-crown"></i> SuperAdmin Impersonate'
+          : '<i class="fa-solid fa-user-secret"></i> Impersonating';
+      }
+      if (orgWrapEl && orgNameEl) {
+        orgWrapEl.classList.toggle('hidden', !isSuperAdminImp);
+        if (isSuperAdminImp) {
+          orgNameEl.textContent = `${s.organizacion_nombre || 'Empresa'} · ${s.organizacion_plan || 'Pro'}`;
+        }
+      }
       if (targetNameEl) targetNameEl.textContent = s.usuario_nombre;
       if (targetRoleEl) targetRoleEl.textContent = s.rol;
       if (adminNameEl) {
-        adminNameEl.textContent = s.original_admin?.usuario_nombre || 'Administrador';
+        adminNameEl.textContent = isSuperAdminImp
+          ? 'Super Admin furgo.mx'
+          : s.original_admin?.usuario_nombre || 'Administrador';
+      }
+      if (btnExitUserTop) {
+        btnExitUserTop.classList.toggle('hidden', !isImp);
+      }
+      if (btnExitSuperAdmin) {
+        btnExitSuperAdmin.classList.toggle('hidden', !isSuperAdminImp);
       }
       if (labelSidebar) {
-        labelSidebar.textContent = `Impersonating: ${s.rol}`;
+        labelSidebar.textContent = isImp
+          ? `Impersonating: ${s.rol}`
+          : 'Impersonate Rol';
       }
       if (btnOpenSidebar) {
         btnOpenSidebar.className =
           'w-full py-1.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-500 border border-blue-400 text-white text-xs font-extrabold transition flex items-center justify-center gap-2 shadow';
       }
     } else {
+      if (orgWrapEl) orgWrapEl.classList.add('hidden');
+      if (btnExitSuperAdmin) btnExitSuperAdmin.classList.add('hidden');
+      if (btnExitUserTop) btnExitUserTop.classList.remove('hidden');
       if (labelSidebar) {
         labelSidebar.textContent = 'Impersonate';
       }
@@ -225,10 +256,16 @@ export class App {
     }
   }
 
+  volverASuperAdmin() {
+    const returnUrl = this.session.salirDeSuperAdminImpersonate();
+    window.location.href = returnUrl || './superadmin.html';
+  }
+
   bindImpersonateEvents() {
     const btnOpenSidebar = document.getElementById('btn-open-impersonate');
     const btnChangeTop = document.getElementById('btn-change-impersonate-top');
     const btnExitTop = document.getElementById('btn-exit-impersonate-top');
+    const btnExitSuperAdmin = document.getElementById('btn-exit-superadmin-impersonate');
     const btnCloseModal = document.getElementById('btn-cerrar-modal-impersonate');
     const btnRestoreModal = document.getElementById('btn-modal-restore-admin');
     const modal = document.getElementById('modal-impersonate');
@@ -241,6 +278,9 @@ export class App {
     }
     if (btnExitTop) {
       btnExitTop.addEventListener('click', () => this.salirDeImpersonate());
+    }
+    if (btnExitSuperAdmin) {
+      btnExitSuperAdmin.addEventListener('click', () => this.volverASuperAdmin());
     }
     if (btnRestoreModal) {
       btnRestoreModal.addEventListener('click', () => this.salirDeImpersonate());
