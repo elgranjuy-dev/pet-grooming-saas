@@ -458,6 +458,12 @@ export class SessionManager {
     return data.usuarios || [];
   }
 
+  esSupervisorReal() {
+    const s = this.getSession();
+    if (!s || s.is_impersonating) return false;
+    return ['dueño', 'administrador'].includes(String(s.rol || '').trim().toLowerCase());
+  }
+
   async iniciarImpersonate(targetUser) {
     const s = this.getSession();
     if (!s || !this.canImpersonate()) {
@@ -474,29 +480,33 @@ export class SessionManager {
       return await this.detenerImpersonate();
     }
 
+    // Solicitar token JWT temporal firmado al servidor (30 min) antes de cambiar estado local
+    const res = await this.api.post('/auth/impersonate', {
+      accion: 'iniciar',
+      target_usuario_id: targetUser.es_rol_virtual ? undefined : targetUser.id,
+      es_rol_virtual: Boolean(targetUser.es_rol_virtual),
+      target_nombre: targetUser.nombre,
+      target_rol: targetUser.rol,
+    });
+
+    if (!res || !res.token) {
+      throw new Error('El servidor no emitió un token temporal de Impersonate.');
+    }
+
     const updatedSession = {
       ...s,
-      usuario_id: targetUser.id || originalAdmin.usuario_id,
-      usuario_nombre: targetUser.nombre,
-      rol: targetUser.rol,
+      saas_token: res.token,
+      usuario_id: res.target_usuario_id || targetUser.id || originalAdmin.usuario_id,
+      usuario_nombre: res.target_nombre || targetUser.nombre,
+      rol: res.target_rol || targetUser.rol,
+      sucursal_id: res.sucursal_id || s.sucursal_id,
       is_impersonating: true,
-      original_admin: originalAdmin,
+      impersonate_expires_at: res.token_expires_at || null,
+      impersonate_ttl_minutes: res.expires_in_minutes || 30,
+      original_admin: res.original_admin || originalAdmin,
     };
 
     this.saveSession(updatedSession);
-
-    try {
-      await this.api.post('/auth/impersonate', {
-        accion: 'iniciar',
-        organizacion_id: s.organizacion_id,
-        sucursal_id: s.sucursal_id,
-        admin_nombre: originalAdmin.usuario_nombre,
-        admin_rol: originalAdmin.rol,
-        target_nombre: targetUser.nombre,
-        target_rol: targetUser.rol,
-      });
-    } catch (_) {}
-
     return updatedSession;
   }
 
@@ -506,28 +516,29 @@ export class SessionManager {
       return s;
     }
 
+    const res = await this.api.post('/auth/impersonate', {
+      accion: 'salir',
+    });
+
+    if (!res || !res.token) {
+      throw new Error('No se pudo restaurar el token de Administrador desde el servidor.');
+    }
+
     const originalAdmin = s.original_admin;
+    const restoredUser = res.usuario || {};
     const restoredSession = {
       ...s,
-      usuario_id: originalAdmin.usuario_id,
-      usuario_nombre: originalAdmin.usuario_nombre,
-      rol: originalAdmin.rol,
+      saas_token: res.token,
+      usuario_id: restoredUser.id || originalAdmin.usuario_id,
+      usuario_nombre: restoredUser.nombre || originalAdmin.usuario_nombre,
+      rol: restoredUser.rol || originalAdmin.rol,
       is_impersonating: false,
+      impersonate_expires_at: null,
+      impersonate_ttl_minutes: null,
       original_admin: null,
     };
 
     this.saveSession(restoredSession);
-
-    try {
-      await this.api.post('/auth/impersonate', {
-        accion: 'salir',
-        organizacion_id: s.organizacion_id,
-        sucursal_id: s.sucursal_id,
-        admin_nombre: originalAdmin.usuario_nombre,
-        admin_rol: originalAdmin.rol,
-      });
-    } catch (_) {}
-
     return restoredSession;
   }
 
@@ -622,7 +633,8 @@ export class SessionManager {
     const suc = res.sucursal || {};
     const usr = res.usuario || {};
     const asistencia = res.asistencia || {};
-    const finalToken = saasToken || res.token || '';
+    // Priorizar siempre el JWT de sesión operativa completo (con usuario_id y rol)
+    const finalToken = res.token || saasToken || '';
 
     if (finalToken) {
       this.setSaasToken(finalToken);
@@ -645,6 +657,7 @@ export class SessionManager {
       asistencia_id: asistencia.id || null,
       hora_entrada: asistencia.hora_entrada || new Date().toISOString(),
       is_impersonating: false,
+      impersonate_expires_at: null,
       original_admin: null,
     };
 

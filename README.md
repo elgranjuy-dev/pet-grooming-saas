@@ -10,4 +10,4 @@ Plataforma CRM SaaS multi-sucursal para la gestión integral de peluquerías can
 
 ## Versión Actual
 
-- `v0.5.0` - Plataforma multi-tenant furgo.mx con panel operativo, consola Super Admin y landing comercial.
+- `v0.5.1` - Plataforma multi-tenant furgo.mx con blindaje RBAC en backend (Tarea 2.2), tokens temporales de Impersonate, aprobaciones remotas de supervisor y auditoría verificada por JWT. Consulta [CHANGELOG.md](./CHANGELOG.md) para el historial completo de versiones.

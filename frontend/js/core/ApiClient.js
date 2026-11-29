@@ -132,8 +132,22 @@ export class ApiClient {
     }
 
     if (!response.ok) {
-      const message = data.detail || data.mensaje || `Error HTTP ${response.status}`;
-      throw new Error(typeof message === 'string' ? message : JSON.stringify(message));
+      const detail = data.detail;
+      let message = data.mensaje || `Error HTTP ${response.status}`;
+      let code = data.code || null;
+
+      if (typeof detail === 'string') {
+        message = detail;
+      } else if (detail && typeof detail === 'object') {
+        message = detail.message || detail.detail || JSON.stringify(detail);
+        code = detail.code || code;
+      }
+
+      const err = new Error(message);
+      err.status = response.status;
+      err.code = code;
+      err.data = detail && typeof detail === 'object' ? detail : data;
+      throw err;
     }
 
     return data;

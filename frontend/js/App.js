@@ -5,11 +5,11 @@
  * el flujo de login por subdominio (Usuario + Contraseña), vistas dinámicas por rol,
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
-import { ApiClient } from './core/ApiClient.js?v=0.9.6';
-import { SessionManager } from './core/SessionManager.js?v=0.9.6';
+import { ApiClient } from './core/ApiClient.js?v=0.9.7';
+import { SessionManager } from './core/SessionManager.js?v=0.9.7';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { DashboardView } from './views/DashboardView.js?v=0.9.5';
-import { AgendaView } from './views/AgendaView.js?v=0.9.5';
+import { AgendaView } from './views/AgendaView.js?v=0.9.7';
 import { ClientesView } from './views/ClientesView.js?v=0.9.5';
 import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.5';
 import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.5';
@@ -32,6 +32,9 @@ export class App {
     };
     this.views.caja = this.views.inventario;
     this.activeTab = 'dashboard';
+    this._authPollTimer = null;
+    this._remoteWaitTimer = null;
+    this._authSupContext = null;
   }
 
   async init() {
@@ -46,6 +49,7 @@ export class App {
     this.bindNavigationEvents();
     this.bindSidebarAndCheckoutEvents();
     this.bindImpersonateEvents();
+    this.bindAutorizacionesEvents();
 
     if (this.session.isAuthenticated()) {
       await this.session.sincronizarPerfilesServidor();
@@ -89,6 +93,7 @@ export class App {
   }
 
   async mostrarPantallaLogin() {
+    this.detenerPollingAutorizaciones();
     document.title = 'furgo.mx — Panel Operativo Multi-Sucursal';
     document.getElementById('impersonate-banner')?.classList.add('hidden');
     document.getElementById('login-screen')?.classList.remove('hidden');
@@ -168,6 +173,7 @@ export class App {
 
     this.actualizarBannerImpersonate();
     this.renderBotonesImpersonatePerfiles();
+    this.actualizarVisibilidadAutorizaciones();
 
     const allowedTabs = this.session.aplicarPermisosVisuales();
     const targetTab = allowedTabs.includes(this.activeTab)
@@ -194,8 +200,14 @@ export class App {
     }
 
     if (isImp && s) {
+      const expText = s.impersonate_expires_at
+        ? ` · Token temporal expira ${new Date(s.impersonate_expires_at).toLocaleTimeString('es-MX', {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`
+        : '';
       if (targetNameEl) targetNameEl.textContent = s.usuario_nombre;
-      if (targetRoleEl) targetRoleEl.textContent = s.rol;
+      if (targetRoleEl) targetRoleEl.textContent = `${s.rol}${expText}`;
       if (adminNameEl) {
         adminNameEl.textContent = s.original_admin?.usuario_nombre || 'Administrador';
       }
@@ -586,13 +598,23 @@ export class App {
         if (!modalCorte) return;
         modalCorte.classList.remove('hidden');
 
+        const puedeVerCaja =
+          this.session.hasActivityAccess('caja_acceso_modulo', 'lectura') ||
+          this.session.hasActivityAccess('caja_corte_turno', 'lectura');
+
+        if (!puedeVerCaja) {
+          this._efectivoVentasHoy = 0;
+          if (inputFondo) inputFondo.value = '0';
+          if (inputContado) inputContado.value = '0';
+          actualizarDiferenciaCorte();
+          return;
+        }
+
         try {
           const hoyIso = new Date().toLocaleDateString('sv-SE');
           const dataCaja = await this.api.get('/caja');
           const movs = (dataCaja.movimientos || []).filter((m) =>
-            String(m.fecha || '').startswith
-              ? String(m.fecha || '').startsWith(hoyIso)
-              : String(m.fecha || '').slice(0, 10) === hoyIso
+            String(m.fecha || '').slice(0, 10) === hoyIso
           );
 
           let efec = 0;
@@ -636,6 +658,399 @@ export class App {
           await this.mostrarPantallaLogin();
         }
       });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // AUTORIZACIÓN DE SUPERVISOR (PIN INMEDIATO + APROBACIÓN REMOTA EN LÍNEA)
+  // -------------------------------------------------------------------------
+  bindAutorizacionesEvents() {
+    const btnOpenBandeja = document.getElementById('btn-open-autorizaciones');
+    const modalBandeja = document.getElementById('modal-bandeja-autorizaciones');
+    const btnCerrarBandeja = document.getElementById('btn-cerrar-bandeja-auth');
+    const btnRefreshBandeja = document.getElementById('btn-refresh-bandeja-auth');
+
+    if (btnOpenBandeja) {
+      btnOpenBandeja.addEventListener('click', () => this.abrirBandejaAutorizaciones());
+    }
+    if (btnCerrarBandeja && modalBandeja) {
+      btnCerrarBandeja.addEventListener('click', () => modalBandeja.classList.add('hidden'));
+      modalBandeja.addEventListener('click', (e) => {
+        if (e.target === modalBandeja) modalBandeja.classList.add('hidden');
+      });
+    }
+    if (btnRefreshBandeja) {
+      btnRefreshBandeja.addEventListener('click', () => this.cargarBandejaAutorizaciones());
+    }
+
+    // Modal de solicitud / ingreso de PIN de supervisor
+    const modalSup = document.getElementById('modal-autorizacion-supervisor');
+    const btnCerrarSup = document.getElementById('btn-cerrar-modal-auth-sup');
+    const btnCancelarPin = document.getElementById('btn-cancelar-auth-sup');
+    const btnCancelarRemoto = document.getElementById('btn-cancelar-auth-remoto');
+    const tabPin = document.getElementById('tab-auth-modo-pin');
+    const tabRemoto = document.getElementById('tab-auth-modo-remoto');
+    const formPin = document.getElementById('form-auth-sup-pin');
+    const formRemoto = document.getElementById('form-auth-sup-remoto');
+
+    const cerrarModalSup = () => {
+      if (this._remoteWaitTimer) {
+        clearInterval(this._remoteWaitTimer);
+        this._remoteWaitTimer = null;
+      }
+      this._authSupContext = null;
+      modalSup?.classList.add('hidden');
+    };
+
+    if (btnCerrarSup) btnCerrarSup.addEventListener('click', cerrarModalSup);
+    if (btnCancelarPin) btnCancelarPin.addEventListener('click', cerrarModalSup);
+    if (btnCancelarRemoto) btnCancelarRemoto.addEventListener('click', cerrarModalSup);
+    if (modalSup) {
+      modalSup.addEventListener('click', (e) => {
+        if (e.target === modalSup) cerrarModalSup();
+      });
+    }
+
+    const activarTab = (modo) => {
+      if (!tabPin || !tabRemoto || !formPin || !formRemoto) return;
+      if (modo === 'remoto') {
+        tabRemoto.className = 'py-2 px-3 rounded-lg bg-white text-slate-900 font-extrabold text-[11px] shadow-2xs transition cursor-pointer';
+        tabPin.className = 'py-2 px-3 rounded-lg text-slate-600 hover:text-slate-900 font-bold text-[11px] transition cursor-pointer';
+        formPin.classList.add('hidden');
+        formRemoto.classList.remove('hidden');
+      } else {
+        tabPin.className = 'py-2 px-3 rounded-lg bg-white text-slate-900 font-extrabold text-[11px] shadow-2xs transition cursor-pointer';
+        tabRemoto.className = 'py-2 px-3 rounded-lg text-slate-600 hover:text-slate-900 font-bold text-[11px] transition cursor-pointer';
+        formRemoto.classList.add('hidden');
+        formPin.classList.remove('hidden');
+        document.getElementById('input-auth-sup-pin')?.focus();
+      }
+    };
+
+    if (tabPin) tabPin.addEventListener('click', () => activarTab('pin'));
+    if (tabRemoto) tabRemoto.addEventListener('click', () => activarTab('remoto'));
+    this._activarTabAuthSup = activarTab;
+
+    if (formPin) {
+      formPin.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const pinInput = document.getElementById('input-auth-sup-pin');
+        const errEl = document.getElementById('auth-sup-error');
+        const pin = (pinInput?.value || '').trim();
+        if (!pin) {
+          if (errEl) {
+            errEl.textContent = 'Ingresa el PIN de un Dueño o Administrador (o el código de 6 dígitos).';
+            errEl.classList.remove('hidden');
+          }
+          return;
+        }
+        if (errEl) errEl.classList.add('hidden');
+        const ctx = this._authSupContext;
+        if (!ctx || typeof ctx.onPinSubmit !== 'function') return;
+
+        try {
+          await ctx.onPinSubmit(pin);
+          if (pinInput) pinInput.value = '';
+          cerrarModalSup();
+        } catch (err) {
+          if (errEl) {
+            errEl.textContent = err.message || 'PIN de supervisor inválido.';
+            errEl.classList.remove('hidden');
+          }
+        }
+      });
+    }
+
+    if (formRemoto) {
+      formRemoto.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const ctx = this._authSupContext;
+        if (!ctx) return;
+
+        const motivoInput = document.getElementById('input-auth-sup-motivo');
+        const btnEnviar = document.getElementById('btn-enviar-auth-remoto');
+        const estadoBox = document.getElementById('auth-sup-remoto-estado');
+        const tituloEl = document.getElementById('auth-sup-remoto-titulo');
+        const folioEl = document.getElementById('auth-sup-remoto-folio');
+        const detalleEl = document.getElementById('auth-sup-remoto-detalle');
+
+        const motivo = (motivoInput?.value || '').trim();
+        if (!motivo) {
+          this.notify('Escribe el motivo para que el Dueño/Supervisor pueda aprobar desde su celular.', 'warning');
+          motivoInput?.focus();
+          return;
+        }
+
+        try {
+          if (btnEnviar) btnEnviar.disabled = true;
+          const res = await this.api.post('/autorizaciones/solicitar', {
+            accion: ctx.accion || 'cancelar_cita',
+            recurso_id: ctx.recursoId,
+            motivo,
+            resumen: ctx.resumen || ctx.descripcion || '',
+          });
+          const sol = res.solicitud || {};
+          if (estadoBox) estadoBox.classList.remove('hidden');
+          if (folioEl) folioEl.textContent = `Folio #${String(sol.id || '').slice(0, 8)}`;
+          if (tituloEl) tituloEl.textContent = 'Solicitud enviada · Esperando aprobación en línea...';
+          if (detalleEl) {
+            detalleEl.innerHTML =
+              'El Dueño o Administrador ya puede aprobarla desde su celular o PC en <strong>Autorizaciones</strong>.';
+          }
+          this.notify('Solicitud enviada al Dueño/Supervisor. Esperando aprobación...', 'info');
+
+          if (this._remoteWaitTimer) clearInterval(this._remoteWaitTimer);
+          this._remoteWaitTimer = setInterval(async () => {
+            try {
+              const data = await this.api.get('/autorizaciones/pendientes');
+              const actual = (data.solicitudes || []).find((x) => x.id === sol.id);
+              if (!actual) return;
+
+              if (actual.estado === 'consumida') {
+                clearInterval(this._remoteWaitTimer);
+                this._remoteWaitTimer = null;
+                this.notify(
+                  `Aprobado y ejecutado remotamente por ${actual.supervisor_nombre || 'Supervisor'}.`,
+                  'success'
+                );
+                if (typeof ctx.onRemoteApproved === 'function') {
+                  await ctx.onRemoteApproved(actual, true);
+                }
+                cerrarModalSup();
+              } else if (actual.estado === 'aprobada') {
+                clearInterval(this._remoteWaitTimer);
+                this._remoteWaitTimer = null;
+                this.notify(
+                  `Aprobado remotamente por ${actual.supervisor_nombre || 'Supervisor'}. Aplicando acción...`,
+                  'success'
+                );
+                if (typeof ctx.onRemoteApproved === 'function') {
+                  await ctx.onRemoteApproved(actual, false);
+                }
+                cerrarModalSup();
+              } else if (actual.estado === 'rechazada') {
+                clearInterval(this._remoteWaitTimer);
+                this._remoteWaitTimer = null;
+                if (tituloEl) tituloEl.textContent = 'Solicitud rechazada por el Supervisor';
+                if (detalleEl) {
+                  detalleEl.textContent = actual.nota_supervisor
+                    ? `Motivo: ${actual.nota_supervisor}`
+                    : 'El supervisor rechazó esta solicitud.';
+                }
+                if (btnEnviar) btnEnviar.disabled = false;
+                this.notify('El Supervisor rechazó la solicitud.', 'warning');
+              }
+            } catch (_) {}
+          }, 4000);
+        } catch (err) {
+          if (btnEnviar) btnEnviar.disabled = false;
+          this.notify(`No se pudo enviar la solicitud: ${err.message}`, 'error');
+        }
+      });
+    }
+  }
+
+  solicitarAutorizacionSupervisor({ accion, recursoId, descripcion, resumen = '', onPinSubmit, onRemoteApproved }) {
+    const modal = document.getElementById('modal-autorizacion-supervisor');
+    if (!modal) return;
+
+    if (this._remoteWaitTimer) {
+      clearInterval(this._remoteWaitTimer);
+      this._remoteWaitTimer = null;
+    }
+
+    this._authSupContext = { accion, recursoId, descripcion, resumen, onPinSubmit, onRemoteApproved };
+
+    const descEl = document.getElementById('auth-sup-descripcion');
+    const pinInput = document.getElementById('input-auth-sup-pin');
+    const motivoInput = document.getElementById('input-auth-sup-motivo');
+    const errEl = document.getElementById('auth-sup-error');
+    const estadoBox = document.getElementById('auth-sup-remoto-estado');
+    const btnEnviar = document.getElementById('btn-enviar-auth-remoto');
+
+    if (descEl) descEl.textContent = descripcion || 'Esta operación requiere autorización de Supervisor.';
+    if (pinInput) pinInput.value = '';
+    if (motivoInput) motivoInput.value = '';
+    if (errEl) errEl.classList.add('hidden');
+    if (estadoBox) estadoBox.classList.add('hidden');
+    if (btnEnviar) btnEnviar.disabled = false;
+
+    if (typeof this._activarTabAuthSup === 'function') {
+      this._activarTabAuthSup('pin');
+    }
+    modal.classList.remove('hidden');
+    pinInput?.focus();
+  }
+
+  actualizarVisibilidadAutorizaciones() {
+    const btn = document.getElementById('btn-open-autorizaciones');
+    const esSup = this.session.esSupervisorReal();
+    if (btn) {
+      btn.classList.toggle('hidden', !esSup);
+    }
+    if (esSup) {
+      this.iniciarPollingAutorizaciones();
+    } else {
+      this.detenerPollingAutorizaciones();
+    }
+  }
+
+  iniciarPollingAutorizaciones() {
+    this.detenerPollingAutorizaciones();
+    this.actualizarBadgeAutorizaciones();
+    this._authPollTimer = setInterval(() => {
+      if (this.session.esSupervisorReal()) {
+        this.actualizarBadgeAutorizaciones();
+      }
+    }, 15000);
+  }
+
+  detenerPollingAutorizaciones() {
+    if (this._authPollTimer) {
+      clearInterval(this._authPollTimer);
+      this._authPollTimer = null;
+    }
+  }
+
+  async actualizarBadgeAutorizaciones() {
+    try {
+      const data = await this.api.get('/autorizaciones/pendientes', { solo_pendientes: true });
+      const count = Number(data.pendientes_count || 0);
+      const badge = document.getElementById('badge-autorizaciones-pendientes');
+      if (badge) {
+        badge.textContent = String(count);
+        badge.classList.toggle('hidden', count <= 0);
+      }
+    } catch (_) {}
+  }
+
+  async abrirBandejaAutorizaciones() {
+    const modal = document.getElementById('modal-bandeja-autorizaciones');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    await this.cargarBandejaAutorizaciones();
+  }
+
+  async cargarBandejaAutorizaciones() {
+    const listEl = document.getElementById('bandeja-autorizaciones-lista');
+    if (!listEl) return;
+    listEl.innerHTML = `<div class="p-6 text-center text-slate-400">Cargando solicitudes...</div>`;
+
+    try {
+      const data = await this.api.get('/autorizaciones/pendientes');
+      const items = data.solicitudes || [];
+      this.actualizarBadgeAutorizaciones();
+
+      if (!items.length) {
+        listEl.innerHTML = `
+          <div class="p-6 text-center text-slate-500 bg-white rounded-xl border border-slate-200">
+            <i class="fa-solid fa-circle-check text-emerald-500 text-2xl mb-2"></i>
+            <p class="font-bold text-slate-700">Sin solicitudes pendientes</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Cuando un cajero o recepcionista solicite cancelar o revertir una cita, aparecerá aquí para aprobarla con 1 toque.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const accionLabel = (acc) => {
+        const map = {
+          cancelar_cita: 'Cancelar Cita',
+          revertir_cobro_cita: 'Revertir Cobro / No Asistió',
+          editar_precio_cita: 'Descuento / Rebaja de Precio',
+          ajuste_caja: 'Ajuste Negativo en Caja',
+        };
+        return map[acc] || acc;
+      };
+
+      const badgeEstado = (est) => {
+        const map = {
+          pendiente: 'bg-amber-100 text-amber-800 border-amber-200',
+          aprobada: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+          consumida: 'bg-blue-100 text-blue-800 border-blue-200',
+          rechazada: 'bg-rose-100 text-rose-800 border-rose-200',
+          expirada: 'bg-slate-100 text-slate-500 border-slate-200',
+        };
+        return map[est] || 'bg-slate-100 text-slate-700 border-slate-200';
+      };
+
+      listEl.innerHTML = items
+        .slice(0, 20)
+        .map((s) => {
+          const esPend = s.estado === 'pendiente';
+          const hora = s.creada_en
+            ? new Date(s.creada_en).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+            : '';
+          return `
+            <div class="bg-white rounded-xl border ${esPend ? 'border-amber-300 shadow-sm' : 'border-slate-200'} p-3.5 space-y-2.5">
+              <div class="flex items-start justify-between gap-2">
+                <div>
+                  <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${badgeEstado(s.estado)} uppercase">
+                    ${s.estado}
+                  </span>
+                  <h4 class="font-extrabold text-slate-900 text-xs mt-1">${accionLabel(s.accion)}</h4>
+                  <p class="text-[11px] text-slate-500">
+                    Solicita: <strong class="text-slate-700">${s.solicitante_nombre}</strong> (${s.solicitante_rol}) · ${hora}
+                  </p>
+                </div>
+                ${
+                  s.codigo_aprobacion
+                    ? `<div class="text-right shrink-0">
+                        <span class="block text-[9px] font-bold uppercase text-slate-400">Código OTP</span>
+                        <span class="font-mono font-black text-sm text-indigo-700 tracking-wider">${s.codigo_aprobacion}</span>
+                      </div>`
+                    : ''
+                }
+              </div>
+
+              ${s.resumen ? `<p class="text-[11px] font-semibold text-slate-700 bg-slate-50 rounded-lg px-2.5 py-1.5 border border-slate-100">${s.resumen}</p>` : ''}
+              <p class="text-[11px] text-slate-600"><strong class="text-slate-700">Motivo:</strong> ${s.motivo || 'Sin motivo'}</p>
+
+              ${
+                esPend
+                  ? `<div class="grid grid-cols-2 gap-2 pt-1">
+                      <button type="button" data-auth-resolver="rechazar" data-auth-id="${s.id}"
+                        class="py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-extrabold text-xs transition cursor-pointer">
+                        <i class="fa-solid fa-xmark mr-1"></i>Rechazar
+                      </button>
+                      <button type="button" data-auth-resolver="aprobar" data-auth-id="${s.id}"
+                        class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow transition cursor-pointer">
+                        <i class="fa-solid fa-check mr-1"></i>Aprobar
+                      </button>
+                    </div>`
+                  : s.supervisor_nombre
+                  ? `<p class="text-[10px] text-slate-400">Resuelta por <strong>${s.supervisor_nombre}</strong> (${s.supervisor_rol})</p>`
+                  : ''
+              }
+            </div>
+          `;
+        })
+        .join('');
+
+      listEl.querySelectorAll('[data-auth-resolver]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-auth-id');
+          const decision = btn.getAttribute('data-auth-resolver');
+          await this.resolverSolicitudRemota(id, decision);
+        });
+      });
+    } catch (err) {
+      listEl.innerHTML = `<div class="p-4 text-center text-rose-600 bg-rose-50 rounded-xl">${err.message}</div>`;
+    }
+  }
+
+  async resolverSolicitudRemota(solicitudId, decision) {
+    try {
+      const res = await this.api.post(`/autorizaciones/${solicitudId}/resolver`, {
+        decision,
+        ejecutar_accion: true,
+      });
+      this.notify(res.mensaje || 'Solicitud actualizada.', decision === 'aprobar' ? 'success' : 'info');
+      await this.cargarBandejaAutorizaciones();
+      if (res.accion_ejecutada && this.views.agenda && typeof this.views.agenda._sincronizarVistasDependientes === 'function') {
+        await this.views.agenda._sincronizarVistasDependientes();
+      }
+    } catch (err) {
+      this.notify(`Error al resolver solicitud: ${err.message}`, 'error');
     }
   }
 }
