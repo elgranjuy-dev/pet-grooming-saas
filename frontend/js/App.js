@@ -8,7 +8,7 @@
 import { ApiClient } from './core/ApiClient.js?v=0.9.7';
 import { SessionManager } from './core/SessionManager.js?v=0.9.9';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
-import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.9';
+import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.10';
 import { DashboardView } from './views/DashboardView.js?v=0.9.5';
 import { AgendaView } from './views/AgendaView.js?v=0.9.5';
 import { ClientesView } from './views/ClientesView.js?v=0.9.9';
@@ -288,11 +288,11 @@ export class App {
         orgWrapEl.classList.toggle('hidden', !isSuperAdminImp);
         if (isSuperAdminImp) {
           orgNameEl.textContent = esBloqueada
-            ? `${s.organizacion_nombre || 'Empresa'} · SUSPENDIDA (FALTA DE PAGO)`
+            ? `${s.organizacion_nombre || 'Empresa'} · Pago pendiente`
             : `${s.organizacion_nombre || 'Empresa'} · ${s.organizacion_plan || 'Pro'}`;
           orgWrapEl.className = esBloqueada
-            ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/35 border border-rose-300/60 text-rose-100 font-extrabold text-[11px]'
-            : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-100 font-extrabold text-[11px]';
+            ? 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/25 border border-amber-300/60 text-amber-100 font-extrabold text-[11px]'
+            : 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 border border-white/30 text-blue-100 font-extrabold text-[11px]';
         }
       }
       if (targetNameEl) targetNameEl.textContent = s.usuario_nombre;
