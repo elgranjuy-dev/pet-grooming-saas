@@ -80,8 +80,12 @@
   <div id="impersonate-banner" class="hidden w-full shrink-0 bg-gradient-to-r from-blue-600 via-blue-700 to-indigo-700 text-white px-4 py-2 shadow-md border-b border-blue-400/30 z-30">
     <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
       <div class="flex flex-wrap items-center gap-2">
-        <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 font-extrabold uppercase tracking-wider text-[10px]">
+        <span id="impersonate-banner-mode-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 font-extrabold uppercase tracking-wider text-[10px]">
           <i class="fa-solid fa-user-secret"></i> Impersonating
+        </span>
+        <span id="impersonate-banner-org-wrap" class="hidden inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-amber-100 font-extrabold text-[11px]">
+          <i class="fa-solid fa-building text-[10px]"></i>
+          <span id="impersonate-banner-org-name">Empresa</span>
         </span>
         <span>
           Estás viendo y operando como:
@@ -94,14 +98,19 @@
       </div>
       <div class="flex items-center gap-2 ml-auto">
         <button id="btn-change-impersonate-top" type="button"
-          class="px-2.5 py-1 rounded-lg bg-blue-800/80 hover:bg-blue-900 text-blue-100 font-semibold text-[11px] border border-blue-400/30 transition flex items-center gap-1">
+          class="px-2.5 py-1 rounded-lg bg-blue-800/80 hover:bg-blue-900 text-blue-100 font-semibold text-[11px] border border-blue-400/30 transition flex items-center gap-1 cursor-pointer">
           <i class="fa-solid fa-users-viewfinder text-[10px]"></i>
           <span>Cambiar Usuario</span>
         </button>
         <button id="btn-exit-impersonate-top" type="button"
-          class="px-3 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 font-extrabold text-[11px] shadow-sm transition flex items-center gap-1.5">
+          class="px-3 py-1 rounded-lg bg-white hover:bg-blue-50 text-blue-700 font-extrabold text-[11px] shadow-sm transition flex items-center gap-1.5 cursor-pointer">
           <i class="fa-solid fa-rotate-left text-[10px]"></i>
           <span>Salir de Impersonate</span>
+        </button>
+        <button id="btn-exit-superadmin-impersonate" type="button"
+          class="hidden px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-[11px] shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-crown text-[10px]"></i>
+          <span>Volver a Super Admin</span>
         </button>
       </div>
     </div>
@@ -2033,6 +2042,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.7"></script>
+  <script type="module" src="./js/App.js?v=0.9.8"></script>
 </body>
 </html>

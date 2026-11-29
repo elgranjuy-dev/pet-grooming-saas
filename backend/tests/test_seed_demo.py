@@ -91,3 +91,39 @@ def test_generar_sql_seed_incluye_las_10_empresas():
     for tenant in DEMO_TENANTS:
         assert tenant["email_propietario"] in sql
         assert tenant["nombre"] in sql
+
+
+def test_superadmin_impersonate_organizacion_y_sucursal():
+    db = FakeSupabaseClient()
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        seed_demo_tenants(db)
+        client = TestClient(app)
+
+        club = next(o for o in db.tables["organizaciones"] if o["nombre"] == "El Grooming Club MX")
+        sucs_club = [s for s in db.tables["sucursales"] if s["organizacion_id"] == club["id"]]
+        suc_polanco = next(s for s in sucs_club if "Polanco" in s["nombre"])
+
+        # Impersonate directo a una sucursal específica (Polanco) sin credenciales
+        res = client.post(
+            f"/api/superadmin/organizaciones/{club['id']}/impersonate",
+            json={"sucursal_id": suc_polanco["id"]},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["superadmin_impersonating"] is True
+        assert body["organizacion_id"] == club["id"]
+        assert body["sucursal_id"] == suc_polanco["id"]
+        assert body["usuario"]["rol"] == "Dueño"
+        assert "pin" not in body["usuario"]
+        assert body["token"]
+
+        # Verificar registro en auditoría
+        aud = [
+            e for e in db.tables["bitacora_auditoria"]
+            if e.get("accion") == "SUPERADMIN_IMPERSONATE_TENANT"
+        ]
+        assert len(aud) == 1
+    finally:
+        app.dependency_overrides.clear()
+

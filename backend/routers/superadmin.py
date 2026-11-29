@@ -3,7 +3,7 @@ import os
 import re
 import secrets
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from supabase import Client
 from backend.core.database import get_db
 from backend.core.security import SecurityManager
@@ -14,6 +14,7 @@ from backend.schemas.superadmin import (
     TenantUpdate,
 )
 from backend.services.cuotas import PLANES_CUOTAS, QuotaService
+from backend.services.perfiles_permisos import CATALOGO_PERMISOS, PerfilesPermisosService
 
 router = APIRouter(prefix="/api/superadmin", tags=["Super Admin furgo.mx"])
 
@@ -608,3 +609,125 @@ def agregar_sucursal_a_tenant(
         "encargado_inicial": encargado,
         "mensaje": f"Sucursal '{nueva_sucursal.get('nombre')}' creada y configurada con éxito.",
     }
+
+
+@router.post("/organizaciones/{org_id}/impersonate")
+def impersonate_organizacion_superadmin(
+    org_id: str,
+    sucursal_id: Optional[str] = Query(default=None),
+    payload: Optional[Dict[str, Any]] = Body(default=None),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Permite al Super Admin ingresar directamente al panel operativo de cualquier
+    organización (y opcionalmente a una sucursal específica) sin conocer sus
+    credenciales ni PIN, dejando trazabilidad en bitacora_auditoria.
+    """
+    body = payload if isinstance(payload, dict) else {}
+    suc_solicitada = sucursal_id or body.get("sucursal_id")
+
+    org_res = (
+        db.table("organizaciones")
+        .select("*")
+        .eq("id", org_id)
+        .limit(1)
+        .execute()
+    )
+    if not org_res.data:
+        raise HTTPException(status_code=404, detail="Organización no encontrada.")
+    org = org_res.data[0]
+
+    sucs_todas = (
+        db.table("sucursales")
+        .select("*")
+        .eq("organizacion_id", org_id)
+        .order("created_at")
+        .execute()
+        .data
+        or []
+    )
+    sucs_activas = [s for s in sucs_todas if s.get("activa", True)]
+    sucs = sucs_activas or sucs_todas
+    if not sucs:
+        raise HTTPException(
+            status_code=404,
+            detail="Esta organización no tiene sucursales configuradas para hacer Impersonate.",
+        )
+
+    sucursal = next((s for s in sucs if s.get("id") == suc_solicitada), sucs[0])
+
+    usrs_raw = (
+        db.table("usuarios_crm")
+        .select("*")
+        .eq("organizacion_id", org_id)
+        .order("created_at")
+        .execute()
+        .data
+        or []
+    )
+    usrs_norm = [
+        SecurityManager.normalizar_usuario_crm(u, ocultar_pin=True)
+        for u in usrs_raw
+    ]
+    usrs_activos = [u for u in usrs_norm if u.get("activo", True)]
+    candidatos = usrs_activos or usrs_norm
+
+    usuario_obj = (
+        next((u for u in candidatos if u.get("rol") == "Dueño"), None)
+        or next((u for u in candidatos if u.get("rol") == "Administrador"), None)
+        or (candidatos[0] if candidatos else None)
+    )
+    if not usuario_obj:
+        usuario_obj = {
+            "id": org["id"],
+            "organizacion_id": org["id"],
+            "sucursal_id": sucursal["id"],
+            "nombre": f"Dueño ({org.get('nombre')})",
+            "rol": "Dueño",
+            "activo": True,
+        }
+
+    plan_nombre = org.get("plan_nombre") or org.get("plan") or "Pro"
+    try:
+        jwt_token = SecurityManager.generar_jwt_organizacion(str(org["id"]), str(plan_nombre))
+    except Exception:
+        jwt_token = ""
+
+    perfiles = PerfilesPermisosService.obtener_perfiles(db, org["id"])
+    org_clean = {k: v for k, v in org.items() if k != "password_hash"}
+    subdominio_slug = re.sub(r"[^a-z0-9]", "", (org.get("nombre") or "").lower()) or "portal"
+
+    SecurityManager.registrar_auditoria(
+        db=db,
+        org_id=org["id"],
+        suc_id=sucursal["id"],
+        usuario="SuperAdmin SaaS",
+        rol="SuperAdmin",
+        accion="SUPERADMIN_IMPERSONATE_TENANT",
+        detalle=f"Super Admin ingresó en modo Impersonate a '{org.get('nombre')}' ({sucursal.get('nombre')}) como {usuario_obj.get('nombre')} ({usuario_obj.get('rol')})",
+    )
+
+    return {
+        "autenticado": True,
+        "ok": True,
+        "superadmin_impersonating": True,
+        "token": jwt_token,
+        "organizacion": {
+            **org_clean,
+            "plan_nombre": plan_nombre,
+            "subdominio": subdominio_slug,
+            "sucursales": sucs,
+        },
+        "organizacion_id": org["id"],
+        "organizacion_nombre": org.get("nombre") or "Organización",
+        "plan": plan_nombre,
+        "sucursal": sucursal,
+        "sucursal_id": sucursal["id"],
+        "sucursal_nombre": sucursal.get("nombre") or "Sucursal Matriz",
+        "sucursales": sucs,
+        "usuario": usuario_obj,
+        "perfiles": perfiles,
+        "catalogo_permisos": CATALOGO_PERMISOS,
+        "mensaje": f"Impersonate activo en '{org.get('nombre')}' ({sucursal.get('nombre')}).",
+    }
+
