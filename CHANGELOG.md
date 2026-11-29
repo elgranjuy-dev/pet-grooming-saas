@@ -2,6 +2,20 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.5.0] - 2026-11-29 - Motor de Cuotas por Plan y Modal de Actualización (Upgrade) (Tarea 2.3)
+
+### Added
+- `backend/services/cuotas.py`: Servicio `QuotaService` (y dependencia reutilizable `require_quota`) que consulta `max_sucursales`, `max_usuarios` y `max_clientes` en `organizaciones` (con catálogo unificado `Freemium`, `Básico`, `Pro` y `Enterprise`), calcula consumo actual, sugiere el siguiente plan de escalamiento y bloquea altas excedidas con error HTTP 403 estructurado (`code: "QUOTA_EXCEEDED"`) más registro en `bitacora_auditoria`.
+- `backend/routers/operativo.py`: Nuevos endpoints `GET /api/cuotas` (resumen en tiempo real de consumo y planes) y `POST /api/sucursales` (alta de sucursales con control de cuota `max_sucursales`), además de soporte de resolución de `organizacion_id` desde JWT `Authorization: Bearer`.
+- `backend/schemas/operativo.py`: Esquema `SucursalCreate`.
+- `frontend/js/core/UpgradePlanModal.js` y `frontend/index.html`: Modal de actualización de plan (`#modal-upgrade-plan`) con Tailwind CSS que muestra la alerta de límite alcanzado, barras de consumo actual (sucursales, colaboradores y clientes), comparativa de planes (`Freemium`, `Básico`, `Pro`, `Enterprise`) con recomendación automática y acceso directo desde el menú lateral y la sección de Configuración/Sucursales.
+- `backend/tests/test_cuotas.py`: Suite de pruebas automatizadas con `pytest` y `TestClient` para validar cuotas de clientes, usuarios, sucursales (operativo y Super Admin), HTTP 403 estructurado y resolución por JWT.
+
+### Changed
+- `backend/routers/operativo.py`: Protección de `POST /api/clientes` (`max_clientes`) y `POST /api/personal` (`max_usuarios`) mediante `QuotaService.validar_cuota` devolviendo HTTP 403 estructurado `QUOTA_EXCEEDED`.
+- `backend/routers/superadmin.py` y `frontend/superadmin.html`: Sincronización del catálogo de planes incluyendo `Freemium` y validación unificada de `max_sucursales` con HTTP 403 estructurado en `POST /api/superadmin/organizaciones/{org_id}/sucursales`.
+- `frontend/js/core/ApiClient.js`, `frontend/js/App.js`, `frontend/js/views/ClientesView.js` y `frontend/js/views/ConfigPersonalView.js`: Intercepción global de errores HTTP 403 `QUOTA_EXCEEDED` para abrir automáticamente el modal de upgrade, badges de cuota en Configuración y bloque de gestión de sucursales.
+
 ## [v0.4.0] - 2026-11-29 - Autenticación Corporativa JWT `/api/saas/login`, Consola Super Admin SaaS y Rebranding a `furgo.mx`
 
 ### Added
