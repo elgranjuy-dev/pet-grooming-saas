@@ -15,6 +15,7 @@ from backend.schemas.superadmin import (
 )
 from backend.services.cuotas import PLANES_CUOTAS, QuotaService
 from backend.services.perfiles_permisos import CATALOGO_PERMISOS, PerfilesPermisosService
+from backend.services.provisioning import DIAS_SEMANA_DEFAULT, TenantProvisioningService
 
 router = APIRouter(prefix="/api/superadmin", tags=["Super Admin furgo.mx"])
 
@@ -28,16 +29,6 @@ PLANES_CONFIG: Dict[str, Dict[str, int]] = {
     }
     for nombre, cfg in PLANES_CUOTAS.items()
 }
-
-DIAS_SEMANA_DEFAULT = [
-    (0, "Lunes", True),
-    (1, "Martes", True),
-    (2, "Miércoles", True),
-    (3, "Jueves", True),
-    (4, "Viernes", True),
-    (5, "Sábado", True),
-    (6, "Domingo", False),
-]
 
 
 def _get_superadmin_credentials() -> Dict[str, str]:
@@ -58,91 +49,16 @@ def _aprovisionar_estructura_sucursal(
     Inicializa usuario administrador, configuración de agenda, plantilla semanal
     de 7 días y catálogo base de servicios para una sucursal nueva.
     """
-    # 1. Crear usuario inicial en usuarios_crm
-    usr_res = (
-        db.table("usuarios_crm")
-        .insert(
-            {
-                "organizacion_id": org_id,
-                "sucursal_id": suc_id,
-                "nombre": nombre_usuario.strip(),
-                "rol": rol_usuario,
-                "pin": pin_usuario.strip(),
-                "activo": True,
-            }
-        )
-        .execute()
+    semilla = TenantProvisioningService.aprovisionar_estructura_sucursal(
+        db=db,
+        org_id=org_id,
+        suc_id=suc_id,
+        nombre_usuario=nombre_usuario,
+        rol_usuario=rol_usuario,
+        pin_usuario=pin_usuario,
+        strict=False,
     )
-    usuario_creado = usr_res.data[0] if usr_res.data else {}
-
-    # 2. Configuración base de agenda
-    try:
-        db.table("agenda_config").insert(
-            {
-                "organizacion_id": org_id,
-                "sucursal_id": suc_id,
-                "modo_asignacion": "global",
-                "intervalo_minutos": 60,
-            }
-        ).execute()
-    except Exception:
-        pass
-
-    # 3. Plantilla semanal de 7 días
-    filas_plantilla = [
-        {
-            "organizacion_id": org_id,
-            "sucursal_id": suc_id,
-            "dia_semana": dia_num,
-            "nombre_dia": dia_nom,
-            "activo": activo,
-            "hora_apertura": "09:00:00",
-            "hora_cierre": "18:00:00",
-            "estilistas_activos": 2,
-            "comida_inicio": "14:00:00",
-            "comida_fin": "15:00:00",
-            "estilistas_en_comida": 1,
-        }
-        for dia_num, dia_nom, activo in DIAS_SEMANA_DEFAULT
-    ]
-    try:
-        db.table("agenda_plantilla_semanal").insert(filas_plantilla).execute()
-    except Exception:
-        pass
-
-    # 4. Catálogo inicial de servicios
-    servicios_base = [
-        {
-            "organizacion_id": org_id,
-            "sucursal_id": suc_id,
-            "nombre": "Baño Básico",
-            "duracion_minutos": 60,
-            "precio_base": 350.0,
-            "activo": True,
-        },
-        {
-            "organizacion_id": org_id,
-            "sucursal_id": suc_id,
-            "nombre": "Baño y Corte Completo",
-            "duracion_minutos": 90,
-            "precio_base": 550.0,
-            "activo": True,
-        },
-        {
-            "organizacion_id": org_id,
-            "sucursal_id": suc_id,
-            "nombre": "Corte de Uñas y Limpieza de Oídos",
-            "duracion_minutos": 30,
-            "precio_base": 180.0,
-            "activo": True,
-        },
-    ]
-    try:
-        db.table("servicios_catalogo").insert(servicios_base).execute()
-    except Exception:
-        pass
-
-    return usuario_creado
+    return semilla["usuario"]
 
 
 @router.post("/login")
@@ -333,119 +249,52 @@ def onboarding_nuevo_tenant(
     3. Crea su usuario Dueño inicial con PIN.
     4. Inicializa configuración de agenda, plantilla de 7 días y servicios base.
     """
-    plan_cfg = PLANES_CONFIG.get(payload.plan, PLANES_CONFIG["Pro"])
-    max_suc = (
-        payload.max_sucursales
-        if payload.max_sucursales is not None
-        else plan_cfg["max_sucursales"]
-    )
-    max_usr = (
-        payload.max_usuarios
-        if payload.max_usuarios is not None
-        else plan_cfg["max_usuarios"]
-    )
-    max_cli = (
-        payload.max_clientes
-        if payload.max_clientes is not None
-        else plan_cfg["max_clientes"]
-    )
-
     email_prop = payload.email_propietario.strip().lower()
-    existing_email = (
-        db.table("organizaciones")
-        .select("id, nombre")
-        .ilike("email_propietario", email_prop)
-        .limit(1)
-        .execute()
-    )
-    if existing_email.data:
-        raise HTTPException(
-            status_code=400,
-            detail=f"El correo {email_prop} ya está asignado a la organización '{existing_email.data[0]['nombre']}'.",
-        )
-
     pwd_plain = payload.password_propietario.strip() or "admin1234"
-    pwd_hash = hashlib.sha256(pwd_plain.encode("utf-8")).hexdigest()
+    pin_plain = (payload.pin_dueno_inicial or "1234").strip()
 
-    # 1. Crear Organización
-    org_res = (
-        db.table("organizaciones")
-        .insert(
-            {
-                "nombre": payload.nombre.strip(),
-                "plan": payload.plan,
-                "estado": "Activa",
-                "max_sucursales": max_suc,
-                "max_usuarios": max_usr,
-                "max_clientes": max_cli,
-                "email_propietario": email_prop,
-                "password_hash": pwd_hash,
-            }
-        )
-        .execute()
-    )
-    if not org_res.data:
-        raise HTTPException(
-            status_code=500, detail="No se pudo crear la organización en Supabase."
-        )
-    nueva_org = org_res.data[0]
-    org_id = nueva_org["id"]
-
-    # 2. Crear Sucursal Matriz
-    suc_res = (
-        db.table("sucursales")
-        .insert(
-            {
-                "organizacion_id": org_id,
-                "nombre": payload.nombre_sucursal_inicial.strip() or "Sucursal Matriz",
-                "direccion": (payload.direccion_sucursal or "").strip(),
-                "telefono": (payload.telefono_sucursal or "").strip(),
-                "activa": True,
-            }
-        )
-        .execute()
-    )
-    nueva_sucursal = suc_res.data[0] if suc_res.data else {}
-    suc_id = nueva_sucursal.get("id", "")
-
-    # 3. Aprovisionar usuario Dueño, agenda_config, plantilla semanal y servicios
-    usuario_dueno = _aprovisionar_estructura_sucursal(
+    resultado = TenantProvisioningService.aprovisionar_nuevo_tenant(
         db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        nombre_usuario=payload.nombre_dueno_inicial or "Administrador Principal",
-        rol_usuario="Dueño",
-        pin_usuario=payload.pin_dueno_inicial or "1234",
+        nombre_estetica=payload.nombre,
+        email_propietario=email_prop,
+        password_plano=pwd_plain,
+        plan=payload.plan,
+        nombre_sucursal=payload.nombre_sucursal_inicial or "Sucursal Matriz",
+        direccion_sucursal=payload.direccion_sucursal or "",
+        telefono_sucursal=payload.telefono_sucursal or "",
+        nombre_dueno=payload.nombre_dueno_inicial or "Administrador Principal",
+        pin_dueno=pin_plain,
+        max_sucursales_override=payload.max_sucursales,
+        max_usuarios_override=payload.max_usuarios,
+        max_clientes_override=payload.max_clientes,
+        origen="superadmin",
+        acepta_terminos=True,
+        duplicate_status_code=400,
     )
 
-    SecurityManager.registrar_auditoria(
-        db=db,
-        org_id=org_id,
-        suc_id=suc_id,
-        usuario="SuperAdmin SaaS",
-        rol="SuperAdmin",
-        accion="ONBOARDING_TENANT_1CLICK",
-        detalle=f"Organización '{nueva_org['nombre']}' creada con Plan {payload.plan} y sucursal '{nueva_sucursal.get('nombre')}'",
-    )
+    org_clean = resultado["organizacion"]
+    nueva_sucursal = resultado["sucursal_inicial"]
+    usuario_dueno = resultado["usuario_dueno_raw"]
+    subdominio_slug = resultado["subdominio"]
 
-    org_clean = {k: v for k, v in nueva_org.items() if k != "password_hash"}
-    subdominio_slug = re.sub(r"[^a-z0-9]", "", (nueva_org.get("nombre") or "").lower()) or "portal"
     return {
         "organizacion": org_clean,
         "sucursal_inicial": nueva_sucursal,
         "usuario_inicial": usuario_dueno,
+        "tiempo_aprovisionamiento_ms": resultado["tiempo_aprovisionamiento_ms"],
+        "aprovisionamiento": resultado["aprovisionamiento"],
         "credenciales_entrega": {
-            "organizacion_nombre": nueva_org["nombre"],
+            "organizacion_nombre": org_clean["nombre"],
             "subdominio": subdominio_slug,
-            "portal_url": f"https://{subdominio_slug}.furgo.mx",
-            "plan": payload.plan,
+            "portal_url": resultado["portal_url"],
+            "plan": resultado["plan"],
             "email_propietario": email_prop,
             "password_propietario": pwd_plain,
             "sucursal_inicial": nueva_sucursal.get("nombre", "Sucursal Matriz"),
             "usuario_dueno": usuario_dueno.get("nombre", payload.nombre_dueno_inicial),
-            "pin_dueno": payload.pin_dueno_inicial or "1234",
+            "pin_dueno": pin_plain,
         },
-        "mensaje": f"Cliente '{nueva_org['nombre']}' aprovisionado exitosamente en furgo.mx con sucursal, agenda y PIN.",
+        "mensaje": f"Cliente '{org_clean['nombre']}' aprovisionado exitosamente en furgo.mx con sucursal, agenda y PIN.",
     }
 
 

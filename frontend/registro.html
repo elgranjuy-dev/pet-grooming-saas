@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crear cuenta — furgo.mx | Registro Self-Service para Estéticas Caninas</title>
+  <meta name="description" content="Registra tu estética canina en furgo.mx en menos de 10 segundos. Aprovisionamiento automático de sucursal matriz, horarios, servicios base y acceso inmediato al CRM." />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+  </style>
+</head>
+<body class="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 text-slate-900 antialiased selection:bg-blue-600 selection:text-white">
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Top Navigation -->
+  <header class="w-full border-b border-white/10 bg-slate-950/60 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+      <a href="./index.html" class="flex items-center gap-2.5 text-white group">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-600/30 group-hover:scale-105 transition">
+          <i class="fa-solid fa-paw text-sm"></i>
+        </div>
+        <div class="leading-tight">
+          <span class="font-extrabold text-sm tracking-tight block">furgo.mx</span>
+          <span class="text-[10px] font-semibold uppercase tracking-widest text-blue-300">Registro Self-Service</span>
+        </div>
+      </a>
+
+      <div class="flex items-center gap-3 text-xs">
+        <a href="./landing/" class="hidden sm:inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition font-medium">
+          <i class="fa-solid fa-globe text-[11px]"></i>
+          <span>Sitio web</span>
+        </a>
+        <a href="./index.html" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white font-semibold transition">
+          <i class="fa-solid fa-right-to-bracket text-[11px]"></i>
+          <span>Ya tengo cuenta</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-6xl mx-auto px-4 sm:px-6 py-8 lg:py-10">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+
+      <!-- ================================================================
+           COLUMNA IZQUIERDA: PROPUESTA DE VALOR + VISTA PREVIA EN VIVO
+      ================================================================= -->
+      <aside class="lg:col-span-5 text-white space-y-5">
+        <div class="space-y-3">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-200 text-[11px] font-bold uppercase tracking-wider">
+            <i class="fa-solid fa-bolt text-amber-300"></i>
+            Activación automática en &lt; 10 segundos
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+            Crea el espacio digital de tu <span class="text-blue-400">estética canina</span> sin esperas.
+          </h1>
+          <p class="text-sm text-slate-300 leading-relaxed">
+            Sin llamadas obligatorias ni configuraciones manuales. Al completar el registro aprovisionamos tu organización, sucursal matriz, horarios y servicios listos para agendar hoy mismo.
+          </p>
+        </div>
+
+        <!-- Tarjeta de Vista Previa en Vivo -->
+        <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-5 shadow-xl space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[10px] font-bold uppercase tracking-widest text-slate-400">Vista previa de tu portal</span>
+            <span id="preview-plan-badge" class="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold">
+              Plan Freemium · $0/mes
+            </span>
+          </div>
+
+          <div class="flex items-center gap-3 p-3 rounded-xl bg-slate-950/70 border border-white/10">
+            <div class="w-10 h-10 rounded-xl bg-blue-600/25 border border-blue-400/30 text-blue-300 flex items-center justify-center shrink-0">
+              <i class="fa-solid fa-dog"></i>
+            </div>
+            <div class="min-w-0">
+              <p id="preview-nombre-estetica" class="font-extrabold text-sm text-white truncate">Tu Estética Canina</p>
+              <p id="preview-subdominio-url" class="text-xs text-blue-300 font-mono truncate">https://tuestetica.furgo.mx</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 text-center">
+            <div class="p-2.5 rounded-xl bg-white/5 border border-white/10">
+              <p id="preview-quota-suc" class="text-base font-extrabold text-white">1</p>
+              <p class="text-[10px] text-slate-400 font-medium">Sucursales</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-white/5 border border-white/10">
+              <p id="preview-quota-usr" class="text-base font-extrabold text-white">2</p>
+              <p class="text-[10px] text-slate-400 font-medium">Colaboradores</p>
+            </div>
+            <div class="p-2.5 rounded-xl bg-white/5 border border-white/10">
+              <p id="preview-quota-cli" class="text-base font-extrabold text-white">100</p>
+              <p class="text-[10px] text-slate-400 font-medium">Clientes</p>
+            </div>
+          </div>
+
+          <div class="pt-2 border-t border-white/10 space-y-2">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Se aprovisiona automáticamente:</p>
+            <ul class="space-y-1.5 text-xs text-slate-200">
+              <li class="flex items-center gap-2">
+                <i class="fa-solid fa-circle-check text-emerald-400 text-[11px]"></i>
+                <span>Organización aislada multi-tenant con tus cuotas</span>
+              </li>
+              <li class="flex items-center gap-2">
+                <i class="fa-solid fa-circle-check text-emerald-400 text-[11px]"></i>
+                <span>Sucursal Matriz lista para recibir citas y cobros</span>
+              </li>
+              <li class="flex items-center gap-2">
+                <i class="fa-solid fa-circle-check text-emerald-400 text-[11px]"></i>
+                <span>Usuario Dueño con acceso JWT y PIN de supervisor</span>
+              </li>
+              <li class="flex items-center gap-2">
+                <i class="fa-solid fa-circle-check text-emerald-400 text-[11px]"></i>
+                <span>Plantilla semanal de 7 días (Lunes a Domingo)</span>
+              </li>
+              <li class="flex items-center gap-2">
+                <i class="fa-solid fa-circle-check text-emerald-400 text-[11px]"></i>
+                <span>Catálogo inicial con 3 servicios de grooming</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-400 flex items-center gap-2">
+          <i class="fa-solid fa-shield-halved text-blue-400"></i>
+          <span>Tus datos operan con aislamiento por tenant y respaldo continuo en la nube.</span>
+        </p>
+      </aside>
+
+      <!-- ================================================================
+           COLUMNA DERECHA: WIZARD DE REGISTRO SELF-SERVICE (3 PASOS)
+      ================================================================= -->
+      <section class="lg:col-span-7">
+        <div class="bg-white rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden">
+
+          <!-- Cabecera e Indicador de Pasos -->
+          <div id="registro-steps-header" class="px-6 py-5 bg-slate-50 border-b border-slate-200">
+            <div class="flex items-center justify-between gap-2 mb-3">
+              <div>
+                <h2 class="text-base font-extrabold text-slate-900">Alta de nueva estética canina</h2>
+                <p id="step-subtitle" class="text-xs text-slate-500">Paso 1 de 3 · Datos del negocio y plan</p>
+              </div>
+              <span class="px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold border border-blue-200">
+                100% Online
+              </span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" data-step-indicator="1"
+                class="step-pill flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition bg-blue-600 text-white border-blue-600 shadow-sm">
+                <span class="w-5 h-5 rounded-full bg-white/20 text-[11px] font-extrabold flex items-center justify-center shrink-0">1</span>
+                <span class="text-[11px] font-bold truncate">Estética y Plan</span>
+              </button>
+              <button type="button" data-step-indicator="2"
+                class="step-pill flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition bg-white text-slate-500 border-slate-200">
+                <span class="w-5 h-5 rounded-full bg-slate-100 text-[11px] font-extrabold flex items-center justify-center shrink-0">2</span>
+                <span class="text-[11px] font-bold truncate">Dueño y Clave</span>
+              </button>
+              <button type="button" data-step-indicator="3"
+                class="step-pill flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition bg-white text-slate-500 border-slate-200">
+                <span class="w-5 h-5 rounded-full bg-slate-100 text-[11px] font-extrabold flex items-center justify-center shrink-0">3</span>
+                <span class="text-[11px] font-bold truncate">Horario y Alta</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Formulario Principal -->
+          <form id="form-registro-self-service" class="p-6 space-y-5" novalidate>
+
+            <!-- Alerta de error de servidor / validación -->
+            <div id="registro-error-banner" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-medium flex items-start gap-2.5">
+              <i class="fa-solid fa-circle-exclamation text-amber-600 mt-0.5 shrink-0"></i>
+              <div class="space-y-0.5">
+                <p id="registro-error-text" class="font-semibold"></p>
+                <a id="registro-error-login-link" href="./index.html" class="hidden inline-flex items-center gap-1 text-blue-700 font-bold underline">
+                  Ir a iniciar sesión →
+                </a>
+              </div>
+            </div>
+
+            <!-- ================= PASO 1: ESTÉTICA Y PLAN ================= -->
+            <div id="step-panel-1" class="space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="sm:col-span-2">
+                  <label for="reg-nombre-estetica" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Nombre comercial de tu estética *
+                  </label>
+                  <div class="relative">
+                    <i class="fa-solid fa-store text-slate-400 text-xs absolute left-3.5 top-3.5"></i>
+                    <input id="reg-nombre-estetica" name="nombre_estetica" type="text" required maxlength="100"
+                      placeholder="Ej. Blue Paws Grooming Studio"
+                      class="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                  <p id="reg-subdominio-hint" class="text-[11px] text-slate-500 mt-1">
+                    Tu enlace sugerido será <strong class="font-mono text-blue-700">tuestetica.furgo.mx</strong>
+                  </p>
+                </div>
+
+                <div>
+                  <label for="reg-nombre-sucursal" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Nombre de Sucursal Matriz *
+                  </label>
+                  <input id="reg-nombre-sucursal" name="nombre_sucursal" type="text" required maxlength="100"
+                    value="Sucursal Matriz" placeholder="Ej. Sucursal Roma Norte"
+                    class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                </div>
+
+                <div>
+                  <label for="reg-telefono-sucursal" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    WhatsApp / Teléfono (opcional)
+                  </label>
+                  <input id="reg-telefono-sucursal" name="telefono_sucursal" type="tel" maxlength="30"
+                    placeholder="Ej. 55 1234 5678"
+                    class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                </div>
+
+                <div class="sm:col-span-2">
+                  <label for="reg-direccion-sucursal" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Ciudad o Dirección (opcional)
+                  </label>
+                  <input id="reg-direccion-sucursal" name="direccion_sucursal" type="text" maxlength="250"
+                    placeholder="Ej. Col. Roma Norte, CDMX"
+                    class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                </div>
+              </div>
+
+              <!-- Selector de Plan -->
+              <div class="pt-1">
+                <div class="flex items-center justify-between mb-2">
+                  <label class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Elige tu plan inicial *
+                  </label>
+                  <span class="text-[11px] text-slate-500">Puedes cambiar de plan cuando quieras</span>
+                </div>
+                <input id="reg-plan-input" type="hidden" name="plan" value="Freemium" />
+                <div id="reg-planes-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <!-- Renderizado dinámico por RegistroApp.js -->
+                </div>
+              </div>
+
+              <div class="pt-2 flex justify-end">
+                <button id="btn-step-1-next" type="button"
+                  class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-lg shadow-blue-600/25 transition flex items-center gap-2 cursor-pointer">
+                  <span>Continuar: Cuenta y Seguridad</span>
+                  <i class="fa-solid fa-arrow-right text-xs"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- ================= PASO 2: CUENTA Y SEGURIDAD ================= -->
+            <div id="step-panel-2" class="hidden space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="sm:col-span-2">
+                  <label for="reg-nombre-dueno" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Nombre completo del Dueño / Administrador *
+                  </label>
+                  <div class="relative">
+                    <i class="fa-solid fa-user-tie text-slate-400 text-xs absolute left-3.5 top-3.5"></i>
+                    <input id="reg-nombre-dueno" name="nombre_dueno" type="text" required maxlength="100" autocomplete="name"
+                      placeholder="Ej. Laura Hernández"
+                      class="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                </div>
+
+                <div class="sm:col-span-2">
+                  <div class="flex items-center justify-between mb-1.5">
+                    <label for="reg-email" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Correo electrónico corporativo *
+                    </label>
+                    <span id="reg-email-status" class="text-[11px] font-semibold"></span>
+                  </div>
+                  <div class="relative">
+                    <i class="fa-solid fa-envelope text-slate-400 text-xs absolute left-3.5 top-3.5"></i>
+                    <input id="reg-email" name="email_propietario" type="email" required maxlength="160" autocomplete="email"
+                      placeholder="hola@tuestetica.mx"
+                      class="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                </div>
+
+                <div>
+                  <label for="reg-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Contraseña (mín. 8 caracteres) *
+                  </label>
+                  <div class="relative">
+                    <i class="fa-solid fa-lock text-slate-400 text-xs absolute left-3.5 top-3.5"></i>
+                    <input id="reg-password" name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"
+                      placeholder="••••••••"
+                      class="w-full rounded-xl border border-slate-300 pl-9 pr-10 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                    <button id="btn-toggle-reg-pwd" type="button" title="Mostrar/Ocultar contraseña"
+                      class="absolute right-3 top-2.5 text-slate-400 hover:text-slate-600 text-xs p-1">
+                      <i class="fa-solid fa-eye"></i>
+                    </button>
+                  </div>
+                  <div class="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div id="reg-pwd-strength-bar" class="h-full w-0 bg-slate-300 transition-all duration-200"></div>
+                  </div>
+                  <p id="reg-pwd-strength-label" class="text-[11px] text-slate-500 mt-0.5">Usa letras y números para mayor seguridad.</p>
+                </div>
+
+                <div>
+                  <label for="reg-confirm-password" class="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                    Confirmar contraseña *
+                  </label>
+                  <div class="relative">
+                    <i class="fa-solid fa-shield-check text-slate-400 text-xs absolute left-3.5 top-3.5"></i>
+                    <input id="reg-confirm-password" name="confirmar_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"
+                      placeholder="Repite tu contraseña"
+                      class="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2.5 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                </div>
+
+                <div class="sm:col-span-2 p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                  <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                    <div class="sm:col-span-7">
+                      <label for="reg-pin" class="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
+                        PIN de Supervisor y Reloj Checador (4 a 6 dígitos) *
+                      </label>
+                      <p class="text-[11px] text-slate-500 leading-relaxed">
+                        Con este PIN autorizarás cancelaciones, descuentos en caja e inicios rápidos de turno.
+                      </p>
+                    </div>
+                    <div class="sm:col-span-5">
+                      <div class="relative">
+                        <i class="fa-solid fa-key text-blue-500 text-xs absolute left-3.5 top-3.5"></i>
+                        <input id="reg-pin" name="pin_dueno" type="password" inputmode="numeric" pattern="\d{4,6}" required minlength="4" maxlength="6"
+                          placeholder="Ej. 4829"
+                          class="w-full rounded-xl border border-slate-300 bg-white pl-9 pr-3 py-2.5 text-sm font-mono font-bold tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="pt-2 flex items-center justify-between gap-3">
+                <button id="btn-step-2-back" type="button"
+                  class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer">
+                  <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                  <span>Atrás</span>
+                </button>
+                <button id="btn-step-2-next" type="button"
+                  class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-lg shadow-blue-600/25 transition flex items-center gap-2 cursor-pointer">
+                  <span>Continuar: Horario y Activación</span>
+                  <i class="fa-solid fa-arrow-right text-xs"></i>
+                </button>
+              </div>
+            </div>
+
+            <!-- ================= PASO 3: HORARIO Y ACTIVACIÓN ================= -->
+            <div id="step-panel-3" class="hidden space-y-4">
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                    <i class="fa-solid fa-clock text-blue-600 mr-1.5"></i>Horario semilla de tu Sucursal Matriz
+                  </h3>
+                  <span class="text-[11px] text-slate-500">Lunes a Sábado · Editable después</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label for="reg-hora-apertura" class="block text-[11px] font-bold text-slate-600 mb-1">Apertura</label>
+                    <input id="reg-hora-apertura" name="hora_apertura" type="time" value="09:00" required
+                      class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                  <div>
+                    <label for="reg-hora-cierre" class="block text-[11px] font-bold text-slate-600 mb-1">Cierre</label>
+                    <input id="reg-hora-cierre" name="hora_cierre" type="time" value="18:00" required
+                      class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                  <div>
+                    <label for="reg-estilistas" class="block text-[11px] font-bold text-slate-600 mb-1">Estilistas activos</label>
+                    <input id="reg-estilistas" name="estilistas_iniciales" type="number" min="1" max="20" value="2" required
+                      class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Servicios base incluidos -->
+              <div class="p-4 rounded-2xl bg-blue-50/60 border border-blue-200/80 space-y-2.5">
+                <p class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <i class="fa-solid fa-scissors text-blue-600"></i>
+                  <span>Servicios base incluidos automáticamente (editables en Configuración):</span>
+                </p>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
+                  <div class="p-2.5 rounded-xl bg-white border border-blue-100">
+                    <p class="font-bold text-slate-800">Baño Básico</p>
+                    <p class="text-slate-500">60 min · $350 MXN</p>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-white border border-blue-100">
+                    <p class="font-bold text-slate-800">Baño y Corte Completo</p>
+                    <p class="text-slate-500">90 min · $550 MXN</p>
+                  </div>
+                  <div class="p-2.5 rounded-xl bg-white border border-blue-100">
+                    <p class="font-bold text-slate-800">Corte Uñas y Oídos</p>
+                    <p class="text-slate-500">30 min · $180 MXN</p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Consentimiento legal (click-wrap) -->
+              <label class="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 cursor-pointer transition">
+                <input id="reg-acepta-terminos" name="acepta_terminos" type="checkbox" required
+                  class="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600 shrink-0" />
+                <span class="text-xs text-slate-600 leading-relaxed">
+                  Acepto los <button id="btn-open-terminos" type="button" class="text-blue-700 font-bold underline hover:text-blue-800">Términos de Servicio y Aviso de Privacidad</button> de <strong>furgo.mx</strong>, incluyendo el tratamiento de datos de mi organización y la conservación de marca de tiempo de consentimiento.
+                </span>
+              </label>
+
+              <div class="pt-2 flex items-center justify-between gap-3">
+                <button id="btn-step-3-back" type="button"
+                  class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center gap-1.5 cursor-pointer">
+                  <i class="fa-solid fa-arrow-left text-[11px]"></i>
+                  <span>Atrás</span>
+                </button>
+                <button id="btn-submit-registro" type="submit"
+                  class="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-sm shadow-lg shadow-blue-600/30 transition flex items-center gap-2 cursor-pointer">
+                  <i class="fa-solid fa-rocket"></i>
+                  <span>Crear mi estética ahora</span>
+                </button>
+              </div>
+            </div>
+          </form>
+
+          <!-- ================= ESTADO DE APROVISIONAMIENTO EN CURSO ================= -->
+          <div id="registro-loading-state" class="hidden p-8 text-center space-y-5">
+            <div class="w-16 h-16 rounded-2xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center mx-auto text-2xl">
+              <i class="fa-solid fa-circle-notch fa-spin"></i>
+            </div>
+            <div>
+              <h3 class="text-lg font-extrabold text-slate-900">Aprovisionando tu estética en furgo.mx…</h3>
+              <p class="text-xs text-slate-500 mt-1">Esto toma menos de 10 segundos. No cierres esta ventana.</p>
+            </div>
+            <div class="max-w-sm mx-auto text-left space-y-2 text-xs text-slate-600">
+              <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <i class="fa-solid fa-spinner fa-spin text-blue-600"></i>
+                <span>Creando organización, cuotas y sucursal matriz</span>
+              </div>
+              <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <i class="fa-solid fa-spinner fa-spin text-indigo-600"></i>
+                <span>Configurando perfil Dueño, PIN y sesión segura JWT</span>
+              </div>
+              <div class="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                <i class="fa-solid fa-spinner fa-spin text-emerald-600"></i>
+                <span>Sembrando plantilla semanal de 7 días y servicios base</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= PANTALLA DE ÉXITO Y ACCESO INMEDIATO ================= -->
+          <div id="registro-success-state" class="hidden p-6 sm:p-8 space-y-5">
+            <div class="text-center space-y-2">
+              <div class="w-14 h-14 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto text-2xl shadow-sm">
+                <i class="fa-solid fa-circle-check"></i>
+              </div>
+              <span id="success-sla-badge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-extrabold">
+                <i class="fa-solid fa-bolt"></i>
+                <span>Lista para operar en 0.4 s</span>
+              </span>
+              <h2 class="text-xl font-extrabold text-slate-900">¡Tu estética quedó lista en furgo.mx!</h2>
+              <p id="success-subtitle" class="text-xs text-slate-500">
+                Ya iniciamos tu sesión segura como Dueño para que comiences a agendar citas de inmediato.
+              </p>
+            </div>
+
+            <!-- Checklist verificado -->
+            <div id="success-checklist" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+              <!-- Renderizado por RegistroApp.js -->
+            </div>
+
+            <!-- Resumen de acceso -->
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-extrabold uppercase tracking-wider text-slate-600 text-[10px]">Resumen de tu cuenta</span>
+                <button id="btn-copy-summary" type="button"
+                  class="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold text-[11px] transition flex items-center gap-1 cursor-pointer">
+                  <i class="fa-regular fa-copy"></i>
+                  <span>Copiar datos</span>
+                </button>
+              </div>
+              <div id="success-credentials-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-slate-700">
+                <!-- Renderizado por RegistroApp.js -->
+              </div>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-3 pt-1">
+              <button id="btn-entrar-panel" type="button"
+                class="flex-1 py-3 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-extrabold text-sm shadow-lg shadow-blue-600/30 transition flex items-center justify-center gap-2 cursor-pointer">
+                <span>Entrar a mi Panel Operativo ahora</span>
+                <i class="fa-solid fa-arrow-right"></i>
+              </button>
+              <a href="./index.html"
+                class="py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition flex items-center justify-center">
+                Ir al login
+              </a>
+            </div>
+          </div>
+
+          <footer class="px-6 py-3.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+            <span>¿Ya tienes una estética registrada? <a href="./index.html" class="text-blue-700 font-bold hover:underline">Iniciar sesión aquí</a></span>
+            <span class="font-semibold text-slate-600">furgo.mx · México</span>
+          </footer>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal Términos y Aviso de Privacidad -->
+  <div id="modal-terminos" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <h3 class="text-sm font-extrabold">Términos de Servicio y Aviso de Privacidad</h3>
+        <button id="btn-close-terminos" type="button" class="text-slate-300 hover:text-white text-sm cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="p-5 space-y-3 text-xs text-slate-600 max-h-[60vh] overflow-y-auto leading-relaxed">
+        <p><strong class="text-slate-900">1. Prestación del servicio SaaS:</strong> furgo.mx provee acceso en la nube al CRM multi-sucursal conforme a las cuotas del plan seleccionado (Freemium, Básico, Pro o Enterprise). El plan Freemium puede incluir espacios publicitarios no intrusivos.</p>
+        <p><strong class="text-slate-900">2. Protección de datos personales (LFPDPPP):</strong> furgo.mx actúa como Responsable respecto de los datos de tu organización y como Encargado respecto de los datos de tus clientes y mascotas, manteniendo aislamiento estricto por organización.</p>
+        <p><strong class="text-slate-900">3. Seguridad y auditoría:</strong> Tu consentimiento expreso queda registrado con marca de tiempo UTC en la bitácora de auditoría al crear la organización. Puedes actualizar tu plan o cancelar en cualquier momento sin plazos forzosos.</p>
+      </div>
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+        <button id="btn-accept-terminos-modal" type="button"
+          class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer">
+          Entendido y aceptar
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/RegistroApp.js?v=1.0.0"></script>
+</body>
+</html>
