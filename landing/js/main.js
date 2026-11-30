@@ -629,6 +629,18 @@ function initPortalModal() {
     directLink.setAttribute('href', isMountedWithCrm ? '/' : SITE_CONFIG.crmGeneralUrl);
     if (isMountedWithCrm) directLink.removeAttribute('target');
   }
+  const registroUrl = isMountedWithCrm
+    ? '/registro.html'
+    : `${SITE_CONFIG.crmGeneralUrl.replace(/\/+$/, '')}/registro.html`;
+  document.querySelectorAll('[data-registro-link]').forEach((el) => {
+    el.setAttribute('href', registroUrl);
+    if (!isMountedWithCrm) {
+      el.setAttribute('target', '_blank');
+      el.setAttribute('rel', 'noopener noreferrer');
+    } else {
+      el.removeAttribute('target');
+    }
+  });
 
   const openModal = () => {
     modal.hidden = false;

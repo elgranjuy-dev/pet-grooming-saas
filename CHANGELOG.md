@@ -2,6 +2,20 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.6.0] - 2026-11-29 - Flujo de Registro Público Self-Service y Aprovisionamiento Transaccional (Tarea 3.2)
+
+### Added
+- `backend/schemas/registro.py`: Esquema Pydantic `PublicRegistrationRequest` con validación estricta de nombre de estética, propietario, correo corporativo, contraseña (mín. 8 caracteres y confirmación), PIN de supervisor (4 a 6 dígitos), plan vigente, horarios semilla (`hora_cierre > hora_apertura`) y aceptación obligatoria de Términos y Aviso de Privacidad.
+- `backend/services/provisioning.py`: Motor unificado `TenantProvisioningService` que aprovisiona de forma atómica con rollback compensatorio `organizaciones`, `sucursales` matriz, usuario `Dueño` con PIN, `agenda_config`, `agenda_plantilla_semanal` (7 días), `servicios_catalogo` (3 servicios base) y registro en `bitacora_auditoria` (`REGISTRO_SELF_SERVICE`), midiendo el tiempo de creación y validando el SLA menor a 10 segundos.
+- `backend/routers/registro.py`: Endpoints públicos `GET /api/saas/planes`, `GET /api/saas/registro/disponibilidad` y `POST /api/saas/registro` (HTTP 201) que devuelve sesión JWT completa lista para operar inmediatamente.
+- `frontend/registro.html` y `frontend/js/RegistroApp.js`: Vista pública responsiva de alta self-service en 3 pasos (Estética y Plan, Dueño y Clave, Horario y Activación) con vista previa del subdominio en vivo, verificación de disponibilidad de correo, selector de plan, modal de términos, pantalla de confirmación con checklist/tiempo de aprovisionamiento y entrada directa autenticada al panel operativo.
+- `backend/tests/test_registro_self_service.py`: Suite automatizada de 17 pruebas que validan catálogo de planes, disponibilidad, aprovisionamiento completo `< 10s`, operación inmediata con JWT, re-login, validaciones Pydantic (422), correo duplicado (409), rollback transaccional sin huérfanos y servicio de la vista pública.
+
+### Changed
+- `backend/main.py`: Registro de `registro.router` y actualización de versión de API a `0.6.0`.
+- `backend/routers/superadmin.py`: Unificación del Onboarding 1-Click y semilla de sucursales sobre `TenantProvisioningService` con rollback transaccional.
+- `frontend/index.html`, `landing/index.html` y `landing/js/main.js`: Enlaces directos hacia el registro público self-service (`/registro.html`) desde la pantalla de login del CRM, el footer y el modal de acceso de la landing page.
+
 ## [v0.5.1] - 2026-11-29 - Blindaje RBAC en Backend (Tarea 2.2), Tokens Temporales de Impersonate y Aprobaciones Remotas
 
 ### Added
