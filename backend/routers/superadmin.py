@@ -753,3 +753,49 @@ def impersonate_organizacion_superadmin(
         "mensaje": f"Impersonate activo en '{org.get('nombre')}' ({sucursal.get('nombre')}).",
     }
 
+
+@router.post("/seed-freemium-demo")
+def sembrar_freemiums_demo(
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Crea de forma idempotente las estéticas de prueba con Plan Freemium
+    (2 activas y 1 suspendida) listas para pruebas de cuotas, filtros y Google AdSense.
+    """
+    from backend.scripts.seed_demo_tenants import seed_demo_tenants
+
+    try:
+        resumen = seed_demo_tenants(db, reset=False, planes_filtro=["Freemium"])
+    except Exception as exc:
+        err_msg = str(exc)
+        if "check" in err_msg.lower() or "constraint" in err_msg.lower():
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    "Tu tabla `organizaciones` en Supabase tiene una restricción CHECK que aún no permite "
+                    "el valor 'Freemium'. Ejecuta `backend/scripts/seed_freemium_demo.sql` en el SQL Editor "
+                    f"de Supabase para actualizar la restricción y crear las cuentas demo. Detalle: {err_msg}"
+                ),
+            )
+        raise HTTPException(
+            status_code=500,
+            detail=f"No se pudieron crear las estéticas Freemium demo: {err_msg}",
+        )
+
+    creadas = resumen.get("creadas", [])
+    omitidas = resumen.get("omitidas", [])
+    if creadas:
+        nombres = ", ".join(c.get("nombre", "") for c in creadas)
+        mensaje = f"Se crearon {len(creadas)} estéticas Freemium de prueba: {nombres}."
+    else:
+        mensaje = "Las estéticas Freemium de prueba ya existen en tu base de datos."
+
+    return {
+        "ok": True,
+        "creadas": creadas,
+        "omitidas": omitidas,
+        "totales": resumen.get("totales", {}),
+        "mensaje": mensaje,
+    }
+
+

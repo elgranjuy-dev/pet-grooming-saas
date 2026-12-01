@@ -30,7 +30,8 @@ body {
 #app-shell:not(.menu-top) #sidebar.collapsed .sidebar-label,
 #app-shell:not(.menu-top) #sidebar.collapsed .sidebar-brand-text,
 #app-shell:not(.menu-top) #sidebar.collapsed .sidebar-shift-details,
-#app-shell:not(.menu-top) #sidebar.collapsed .sidebar-search-container {
+#app-shell:not(.menu-top) #sidebar.collapsed .sidebar-search-container,
+#app-shell:not(.menu-top) #sidebar.collapsed .sidebar-adsense-wrap {
   display: none !important;
 }
 
@@ -102,7 +103,8 @@ body {
   flex-shrink: 0;
 }
 
-#app-shell.menu-top #btn-toggle-sidebar {
+#app-shell.menu-top #btn-toggle-sidebar,
+#app-shell.menu-top .sidebar-adsense-wrap {
   display: none !important;
 }
 
@@ -171,7 +173,8 @@ body {
   }
   #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .sidebar-label,
   #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .sidebar-brand-text,
-  #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .sidebar-shift-details {
+  #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .sidebar-shift-details,
+  #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .sidebar-adsense-wrap {
     display: none !important;
   }
   #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .nav-btn {
@@ -182,6 +185,31 @@ body {
   #app-shell:not(.menu-top) #sidebar:not(.expanded-mobile) .nav-btn i {
     margin-right: 0 !important;
   }
+}
+
+/* =========================================================================
+   GOOGLE ADSENSE — MEDIDAS OFICIALES ESTÁNDAR (EXCLUSIVO PLAN FREEMIUM)
+   - Encabezado superior: Leaderboard 728x90 (Desktop) / Large Mobile Banner 320x100 (Móvil)
+   - Menú lateral izquierdo: Small Square 200x200 (Exacto dentro de 248px de sidebar)
+   ========================================================================= */
+.furgo-adsense-leaderboard {
+  display: inline-block;
+  width: 320px;
+  height: 100px;
+  max-width: 100%;
+}
+
+@media (min-width: 1080px) {
+  .furgo-adsense-leaderboard {
+    width: 728px;
+    height: 90px;
+  }
+}
+
+.furgo-adsense-sidebar-square {
+  display: inline-block;
+  width: 200px;
+  height: 200px;
 }
 
 /* Transiciones suaves para vistas / pestañas */

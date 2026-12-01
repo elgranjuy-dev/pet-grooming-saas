@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <!-- Custom Styles -->
-  <link rel="stylesheet" href="./css/styles.css?v=0.7.0" />
+  <link rel="stylesheet" href="./css/styles.css?v=0.7.1" />
 </head>
 <body class="h-screen max-h-screen overflow-hidden flex flex-col antialiased selection:bg-blue-600 selection:text-white">
 
@@ -266,6 +266,9 @@
             <span class="sidebar-label">Configuración y Personal</span>
           </button>
         </nav>
+
+        <!-- Contenedor Google AdSense en Menú Lateral Izquierdo (Medida oficial 200x200 Small Square · Exclusivo Freemium) -->
+        <aside id="adsense-slot-sidebar" data-adsense-slot="sidebar" data-ad-state="hidden" aria-label="Espacio publicitario menú lateral Plan Freemium" class="sidebar-adsense-wrap hidden px-2.5 pb-2.5"></aside>
       </div>
 
       <!-- Tarjeta de Turno Activo + Impersonate + Cambio de Posición + Check-Out -->
@@ -330,6 +333,9 @@
            VISTA 1: DASHBOARD (Bloques minimizables y ordenables)
       ================================================================== -->
       <section id="view-dashboard" class="tab-view space-y-3.5">
+        <!-- Contenedor Google AdSense en Encabezado Superior (Medida oficial 728x90 Leaderboard / 320x100 Móvil · Exclusivo Freemium) -->
+        <aside id="adsense-slot-dashboard" data-adsense-slot="dashboard" data-ad-state="hidden" aria-label="Espacio publicitario encabezado Dashboard Plan Freemium" class="hidden"></aside>
+
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-lg font-extrabold text-slate-900 leading-tight">Dashboard Operativo de Sucursal</h2>
@@ -510,6 +516,9 @@
            VISTA 2: AGENDA Y TURNOS (CALENDARIO DÍA / SEMANA + CORTE DEL DÍA)
       ================================================================== -->
       <section id="view-agenda" class="tab-view hidden space-y-4">
+        <!-- Contenedor Google AdSense en Encabezado Superior (Medida oficial 728x90 Leaderboard / 320x100 Móvil · Exclusivo Freemium) -->
+        <aside id="adsense-slot-agenda" data-adsense-slot="agenda" data-ad-state="hidden" aria-label="Espacio publicitario encabezado Agenda Plan Freemium" class="hidden"></aside>
+
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="text-lg font-extrabold text-slate-900 leading-tight flex items-center gap-2">
@@ -2252,6 +2261,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.10"></script>
+  <script type="module" src="./js/App.js?v=0.9.12"></script>
 </body>
 </html>

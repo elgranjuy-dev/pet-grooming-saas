@@ -9,8 +9,9 @@ import { ApiClient } from './core/ApiClient.js?v=0.9.8';
 import { SessionManager } from './core/SessionManager.js?v=0.9.9';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.10';
-import { DashboardView } from './views/DashboardView.js?v=0.9.5';
-import { AgendaView } from './views/AgendaView.js?v=0.9.7';
+import { AdSenseManager } from './core/AdSenseManager.js?v=1.0.1';
+import { DashboardView } from './views/DashboardView.js?v=0.9.6';
+import { AgendaView } from './views/AgendaView.js?v=0.9.8';
 import { ClientesView } from './views/ClientesView.js?v=0.9.9';
 import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.5';
 import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.9';
@@ -26,6 +27,9 @@ export class App {
     this.api.setOnQuotaExceeded((quotaData) => {
       this.upgradeModal.openFromQuotaError(quotaData);
     });
+    this.adSense = new AdSenseManager(this.api, this.session, () => {
+      this.upgradeModal.openResumenCuotas();
+    });
 
     this.widgets = new WidgetManager(notifyBound);
     this.views = {
@@ -36,6 +40,8 @@ export class App {
       caja: null,
       config: new ConfigPersonalView(this.api, notifyBound),
     };
+    this.views.dashboard.setAdManager(this.adSense);
+    this.views.agenda.setAdManager(this.adSense);
     this.views.caja = this.views.inventario;
     this.activeTab = 'dashboard';
     this._authPollTimer = null;
@@ -130,6 +136,7 @@ export class App {
 
   async mostrarPantallaLogin() {
     this.detenerPollingAutorizaciones();
+    this.adSense.hideAndCleanup();
     this._superAdminBypassSuspended = false;
     document.title = 'furgo.mx — Panel Operativo Multi-Sucursal';
     document.getElementById('impersonate-banner')?.classList.add('hidden');
@@ -182,6 +189,7 @@ export class App {
   }
 
   mostrarPantallaBloqueadaPorPago(session) {
+    this.adSense.hideAndCleanup();
     const orgNombre = session.organizacion_nombre || 'Tu Estética';
     const planNombre = session.organizacion_plan || 'Pro';
 
@@ -251,6 +259,8 @@ export class App {
 
     this.renderBotonesImpersonatePerfiles();
     this.actualizarVisibilidadAutorizaciones();
+    // Sincronizar visibilidad de Google AdSense según el plan vigente (exclusivo Freemium)
+    this.adSense.syncWithSession({ forceRefresh: true });
 
     const allowedTabs = this.session.aplicarPermisosVisuales();
     const targetTab = allowedTabs.includes(this.activeTab)
@@ -609,6 +619,10 @@ export class App {
     const viewInstance = this.views[tabName];
     if (viewInstance && typeof viewInstance.load === 'function') {
       await viewInstance.load();
+    }
+
+    if (tabName === 'dashboard' || tabName === 'agenda') {
+      this.adSense.renderSlot(tabName);
     }
   }
 
