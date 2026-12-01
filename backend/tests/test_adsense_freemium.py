@@ -148,6 +148,7 @@ def test_adsense_config_habilitado_en_freemium_con_env(monkeypatch: pytest.Monke
     monkeypatch.setenv("ADSENSE_CLIENT_ID", "ca-pub-1234567890123456")
     monkeypatch.setenv("ADSENSE_SLOT_DASHBOARD", "1111222233")
     monkeypatch.setenv("ADSENSE_SLOT_AGENDA", "4444555566")
+    monkeypatch.setenv("ADSENSE_SLOT_SIDEBAR", "7777888899")
     monkeypatch.setenv("ADSENSE_TEST_MODE", "true")
 
     db = FakeSupabaseAds("Freemium")
@@ -164,7 +165,11 @@ def test_adsense_config_habilitado_en_freemium_con_env(monkeypatch: pytest.Monke
             assert body["slots"] == {
                 "dashboard": "1111222233",
                 "agenda": "4444555566",
+                "sidebar": "7777888899",
             }
+            assert body["tamanos_oficiales"]["dashboard"]["desktop"] == "728x90"
+            assert body["tamanos_oficiales"]["agenda"]["desktop"] == "728x90"
+            assert body["tamanos_oficiales"]["sidebar"]["desktop"] == "200x200"
     finally:
         app.dependency_overrides.clear()
 
@@ -177,6 +182,7 @@ def test_adsense_config_oculto_en_planes_de_pago(
     monkeypatch.setenv("ADSENSE_CLIENT_ID", "ca-pub-1234567890123456")
     monkeypatch.setenv("ADSENSE_SLOT_DASHBOARD", "1111222233")
     monkeypatch.setenv("ADSENSE_SLOT_AGENDA", "4444555566")
+    monkeypatch.setenv("ADSENSE_SLOT_SIDEBAR", "7777888899")
 
     db = FakeSupabaseAds(plan_pago)
     app.dependency_overrides[get_db] = lambda: db
@@ -221,24 +227,41 @@ def test_adsense_desaparece_al_hacer_upgrade_en_vivo_sin_relogin(
 def test_html_contiene_contenedores_no_intrusivos_sin_script_estatico() -> None:
     root = Path(__file__).resolve().parent.parent.parent
     html = (root / "frontend" / "index.html").read_text(encoding="utf-8")
+    css = (root / "frontend" / "css" / "styles.css").read_text(encoding="utf-8")
 
     # Nunca debe cargarse adsbygoogle.js de forma estática en index.html
     assert "pagead2.googlesyndication.com/pagead/js/adsbygoogle.js" not in html
 
-    # Existen ambos contenedores dedicados en Dashboard y Agenda, ocultos por defecto
-    assert 'id="adsense-slot-dashboard"' in html
-    assert 'id="adsense-slot-agenda"' in html
+    # Existen los 3 contenedores oficiales (menú lateral 200x200 + encabezados 728x90)
+    assert html.count('id="adsense-slot-sidebar"') == 1
+    assert html.count('id="adsense-slot-dashboard"') == 1
+    assert html.count('id="adsense-slot-agenda"') == 1
 
-    # Verificar ubicación no intrusiva: después de los widgets operativos de cada vista
-    pos_dash_grid = html.index('data-grid-id="dashboard"')
+    # Menú lateral: dentro de #sidebar, debajo de la navegación y antes de .sidebar-footer
+    pos_sidebar_nav = html.index('class="sidebar-nav')
+    pos_sidebar_ad = html.index('id="adsense-slot-sidebar"')
+    pos_sidebar_footer = html.index('class="sidebar-footer')
+    assert pos_sidebar_nav < pos_sidebar_ad < pos_sidebar_footer
+
+    # Encabezado superior Dashboard: al inicio de #view-dashboard, antes del grid de widgets
+    pos_dash_start = html.index('id="view-dashboard"')
     pos_dash_ad = html.index('id="adsense-slot-dashboard"')
-    pos_agenda_start = html.index('id="view-agenda"')
-    assert pos_dash_grid < pos_dash_ad < pos_agenda_start
+    pos_dash_grid = html.index('data-grid-id="dashboard"')
+    assert pos_dash_start < pos_dash_ad < pos_dash_grid
 
-    pos_agenda_cal = html.index('id="agenda-calendar-container"')
+    # Encabezado superior Agenda: al inicio de #view-agenda, antes del botón agendar/calendario
+    pos_agenda_start = html.index('id="view-agenda"')
     pos_agenda_ad = html.index('id="adsense-slot-agenda"')
-    pos_clientes_start = html.index('id="view-clientes"')
-    assert pos_agenda_cal < pos_agenda_ad < pos_clientes_start
+    pos_agenda_cal = html.index('id="agenda-calendar-container"')
+    assert pos_agenda_start < pos_agenda_ad < pos_agenda_cal
+
+    # CSS incluye medidas exactas oficiales de Google AdSense (728x90, 320x100 y 200x200)
+    assert "width: 728px;" in css
+    assert "height: 90px;" in css
+    assert "width: 320px;" in css
+    assert "height: 100px;" in css
+    assert "width: 200px;" in css
+    assert "height: 200px;" in css
 
 
 def test_adsense_manager_js_condicional_freemium_vs_pago_en_node() -> None:
@@ -276,9 +299,11 @@ function makeEl(id) {{
 
 const dashEl = makeEl('adsense-slot-dashboard');
 const agendaEl = makeEl('adsense-slot-agenda');
+const sidebarEl = makeEl('adsense-slot-sidebar');
 const elements = new Map([
   ['adsense-slot-dashboard', dashEl],
   ['adsense-slot-agenda', agendaEl],
+  ['adsense-slot-sidebar', sidebarEl],
 ]);
 
 globalThis.window = {{ adsbygoogle: [] }};
@@ -307,7 +332,7 @@ let serverPayload = {{
   plan: 'Freemium',
   client_id: 'ca-pub-1234567890123456',
   test_mode: true,
-  slots: {{ dashboard: '1111222233', agenda: '4444555566' }},
+  slots: {{ dashboard: '1111222233', agenda: '4444555566', sidebar: '7777888899' }},
 }};
 
 const api = {{ async get() {{ return serverPayload; }} }};
@@ -319,19 +344,23 @@ const session = {{
 
 const mgr = new AdSenseManager(api, session);
 
-// 1. Sesión Freemium: debe cargar script y renderizar Dashboard + Agenda
+// 1. Sesión Freemium: debe cargar script y renderizar Dashboard (728x90), Agenda (728x90) y Sidebar (200x200)
 await mgr.syncWithSession({{ forceRefresh: true }});
 const freemiumState = {{
   scriptLoaded: Boolean(elements.get('furgo-adsense-script')),
   scriptSrc: elements.get('furgo-adsense-script')?.getAttribute('src') || null,
   dashVisible: !dashEl.classList.contains('hidden'),
   agendaVisible: !agendaEl.classList.contains('hidden'),
+  sidebarVisible: !sidebarEl.classList.contains('hidden'),
   dashState: dashEl.dataset.adState,
   agendaState: agendaEl.dataset.adState,
+  sidebarState: sidebarEl.dataset.adState,
+  dashSize: dashEl.dataset.adSize,
+  sidebarSize: sidebarEl.dataset.adSize,
   pushes: globalThis.window.adsbygoogle.length,
 }};
 
-// 2. Cambio a Plan Pro: debe ocultar banners, vaciar HTML y eliminar script publicitario
+// 2. Cambio a Plan Pro: debe ocultar los 3 banners, vaciar HTML y eliminar script publicitario
 activeSession = {{ organizacion_id: 'org-2', organizacion_plan: 'Pro' }};
 serverPayload = {{ mostrar_anuncios: false, plan: 'Pro', client_id: null, slots: {{}} }};
 await mgr.syncWithSession({{ forceRefresh: true }});
@@ -339,8 +368,10 @@ const proState = {{
   scriptLoaded: Boolean(elements.get('furgo-adsense-script')),
   dashHidden: dashEl.classList.contains('hidden'),
   agendaHidden: agendaEl.classList.contains('hidden'),
+  sidebarHidden: sidebarEl.classList.contains('hidden'),
   dashEmpty: dashEl.innerHTML === '',
   agendaEmpty: agendaEl.innerHTML === '',
+  sidebarEmpty: sidebarEl.innerHTML === '',
 }};
 
 console.log(JSON.stringify({{ freemiumState, proState }}));
@@ -357,15 +388,21 @@ console.log(JSON.stringify({{ freemiumState, proState }}));
     assert "ca-pub-1234567890123456" in out["freemiumState"]["scriptSrc"]
     assert out["freemiumState"]["dashVisible"] is True
     assert out["freemiumState"]["agendaVisible"] is True
+    assert out["freemiumState"]["sidebarVisible"] is True
     assert out["freemiumState"]["dashState"] == "live"
     assert out["freemiumState"]["agendaState"] == "live"
-    assert out["freemiumState"]["pushes"] == 2
+    assert out["freemiumState"]["sidebarState"] == "live"
+    assert out["freemiumState"]["dashSize"] == "728×90"
+    assert out["freemiumState"]["sidebarSize"] == "200×200"
+    assert out["freemiumState"]["pushes"] == 3
 
     assert out["proState"]["scriptLoaded"] is False
     assert out["proState"]["dashHidden"] is True
     assert out["proState"]["agendaHidden"] is True
+    assert out["proState"]["sidebarHidden"] is True
     assert out["proState"]["dashEmpty"] is True
     assert out["proState"]["agendaEmpty"] is True
+    assert out["proState"]["sidebarEmpty"] is True
 
 
 def test_superadmin_seed_freemium_demo_idempotente() -> None:

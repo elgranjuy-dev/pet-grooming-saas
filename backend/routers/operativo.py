@@ -197,6 +197,12 @@ def obtener_configuracion_adsense(
         "slots": {
             "dashboard": os.getenv("ADSENSE_SLOT_DASHBOARD", "").strip(),
             "agenda": os.getenv("ADSENSE_SLOT_AGENDA", "").strip(),
+            "sidebar": os.getenv("ADSENSE_SLOT_SIDEBAR", "").strip(),
+        },
+        "tamanos_oficiales": {
+            "dashboard": {"desktop": "728x90", "mobile": "320x100", "formato": "Leaderboard"},
+            "agenda": {"desktop": "728x90", "mobile": "320x100", "formato": "Leaderboard"},
+            "sidebar": {"desktop": "200x200", "mobile": "200x200", "formato": "Small Square"},
         },
     }
 
