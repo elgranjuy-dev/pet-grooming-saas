@@ -2,6 +2,18 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.5.4] - 2026-12-01 - Sitio Web Comercial de furgo.mx, Espacios para Diseños, /registro y Legales (Tarea 3.1B)
+
+### Added
+- `landing/registro.html` y `landing/js/registro.js`: Pantalla de registro *self-service* integrada al sistema visual Blue Heeler × Editorial, conectada en vivo a `GET /api/saas/planes` (preselección por `?plan=...`), vista previa de subdominio, medidor de fortaleza de contraseña, selección de add-ons de interés, consentimiento legal con *timestamp* ISO-8601 y lista para conectarse al aprovisionamiento transaccional de la Tarea 3.2.
+- `landing/privacidad.html` y `landing/terminos.html`: Páginas legales completas bajo el mismo diseño web (Aviso de Privacidad Integral LFPDPPP con roles Responsable/Encargado, declaración de cookies de Google AdSense en Freemium y derechos ARCO; Términos y Condiciones SaaS México).
+- `landing/assets/README_DISENOS.md`: Guía de 4 espacios dedicados (`data-design-slot` + carga automática desde `landing/assets/custom/`) con proporciones exactas (`16:9`, `16:10`, `4:5`, `4:3`) para insertar diseños propios sin editar código.
+- `backend/main.py`: Rutas limpias `/registro`, `/privacidad` y `/terminos` redirigiendo al sitio comercial y actualización de versión a `0.5.4`.
+- `backend/tests/test_web_comercial.py`: Pruebas automatizadas verificando rutas `/landing/`, `/registro`, `/privacidad`, `/terminos`, SEO (`<h1>` único, `<title>`, meta description), slots de diseño y conexión a `/api/saas/planes`.
+
+### Changed
+- `landing/index.html`, `landing/css/styles.css` y `landing/js/main.js`: Incorporación de la galería de espacios para diseños (`#disenos`), integración del Plan **Freemium** y de los **Complementos Opcionales (Add-ons)** hidratados dinámicamente desde `GET /api/saas/planes`, botones CTA apuntando a `./registro.html` y enlaces legales en pie de página.
+
 ## [v0.5.3] - 2026-12-01 - Catálogo Dinámico de Planes, Suscripciones y Add-ons (Tarea 3.1)
 
 ### Added
