@@ -366,3 +366,46 @@ console.log(JSON.stringify({{ freemiumState, proState }}));
     assert out["proState"]["agendaHidden"] is True
     assert out["proState"]["dashEmpty"] is True
     assert out["proState"]["agendaEmpty"] is True
+
+
+def test_superadmin_seed_freemium_demo_idempotente() -> None:
+    db = FakeSupabaseAds("Pro")
+    # Agregar tablas requeridas por seed_demo_tenants
+    for extra in ("clientes", "mascotas", "agenda_config", "agenda_plantilla_semanal", "servicios_catalogo"):
+        db.tables.setdefault(extra, [])
+
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        with TestClient(app) as client:
+            r1 = client.post("/api/superadmin/seed-freemium-demo")
+            assert r1.status_code == 200
+            b1 = r1.json()
+            assert b1["ok"] is True
+            assert len(b1["creadas"]) == 3
+            assert all(c["plan"] == "Freemium" for c in b1["creadas"])
+            assert sum(1 for c in b1["creadas"] if c["estado"] == "Activa") == 2
+            assert sum(1 for c in b1["creadas"] if c["estado"] == "Suspendida") == 1
+
+            # Segunda llamada debe ser idempotente (0 nuevas, 3 omitidas)
+            r2 = client.post("/api/superadmin/seed-freemium-demo")
+            assert r2.status_code == 200
+            b2 = r2.json()
+            assert b2["ok"] is True
+            assert len(b2["creadas"]) == 0
+            assert len(b2["omitidas"]) == 3
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_superadmin_contiene_boton_filtros_plan_y_estado() -> None:
+    root = Path(__file__).resolve().parent.parent.parent
+    html = (root / "frontend" / "superadmin.html").read_text(encoding="utf-8")
+
+    assert 'id="btn-sa-toggle-filtros"' in html
+    assert 'id="sa-filtros-panel"' in html
+    assert 'id="btn-sa-seed-freemium"' in html
+    for plan in ("Freemium", "Básico", "Pro", "Enterprise"):
+        assert f'data-sa-filter-plan="{plan}"' in html
+    assert 'data-sa-filter-estado="Activa"' in html
+    assert 'data-sa-filter-estado="Suspendida"' in html
+

@@ -812,13 +812,23 @@ def _eliminar_tenants_demo(db: Any) -> int:
     return len(ids_demo)
 
 
-def seed_demo_tenants(db: Any, reset: bool = False) -> Dict[str, Any]:
+def seed_demo_tenants(
+    db: Any,
+    reset: bool = False,
+    planes_filtro: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     """
-    Inserta las 10 organizaciones ficticias en `db` (Supabase Client o FakeSupabaseClient).
+    Inserta las organizaciones ficticias en `db` (Supabase Client o FakeSupabaseClient).
+    Si `planes_filtro` se especifica (ej. ["Freemium"]), solo procesa esos planes.
     Es idempotente por `email_propietario`: si ya existe una organización demo, la omite
     (a menos que `reset=True`).
     """
     eliminadas = _eliminar_tenants_demo(db) if reset else 0
+    planes_norm = (
+        {str(p).strip().lower() for p in planes_filtro if str(p).strip()}
+        if planes_filtro
+        else None
+    )
 
     creadas: List[Dict[str, Any]] = []
     omitidas: List[str] = []
@@ -831,6 +841,8 @@ def seed_demo_tenants(db: Any, reset: bool = False) -> Dict[str, Any]:
     }
 
     for tenant in DEMO_TENANTS:
+        if planes_norm and str(tenant.get("plan") or "").strip().lower() not in planes_norm:
+            continue
         email = tenant["email_propietario"].strip().lower()
         existing = (
             db.table("organizaciones")

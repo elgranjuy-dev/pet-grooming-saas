@@ -24,6 +24,11 @@ export class SuperAdminApp {
     this.organizaciones = [];
     this.chartMrr = null;
     this.selectedOrgId = null;
+    this.filtros = {
+      plan: 'todos',
+      estado: 'todos',
+      busqueda: '',
+    };
   }
 
   init() {
@@ -92,6 +97,42 @@ export class SuperAdminApp {
 
     document.getElementById('btn-sa-refresh')?.addEventListener('click', () => {
       this.cargarDashboard();
+    });
+
+    document.getElementById('btn-sa-seed-freemium')?.addEventListener('click', async () => {
+      await this.crearFreemiumsDemo();
+    });
+
+    // Botón desplegable de filtros (Plan, Estado y búsqueda)
+    document.getElementById('btn-sa-toggle-filtros')?.addEventListener('click', () => {
+      const panel = document.getElementById('sa-filtros-panel');
+      const btn = document.getElementById('btn-sa-toggle-filtros');
+      if (!panel) return;
+      const abierto = panel.classList.toggle('hidden') === false;
+      if (btn) btn.setAttribute('aria-expanded', String(abierto));
+    });
+
+    document.querySelectorAll('[data-sa-filter-plan]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.filtros.plan = btn.getAttribute('data-sa-filter-plan') || 'todos';
+        this.aplicarFiltrosOrganizaciones();
+      });
+    });
+
+    document.querySelectorAll('[data-sa-filter-estado]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.filtros.estado = btn.getAttribute('data-sa-filter-estado') || 'todos';
+        this.aplicarFiltrosOrganizaciones();
+      });
+    });
+
+    document.getElementById('sa-filter-search')?.addEventListener('input', (e) => {
+      this.filtros.busqueda = String(e.target.value || '').trim().toLowerCase();
+      this.aplicarFiltrosOrganizaciones();
+    });
+
+    document.getElementById('btn-sa-limpiar-filtros')?.addEventListener('click', () => {
+      this.limpiarFiltrosOrganizaciones();
     });
 
     // Auto-ajustar límites al cambiar Plan en Onboarding
@@ -194,11 +235,152 @@ export class SuperAdminApp {
 
       this.renderKpis(data.kpis || {});
       this.renderChartMrr(data.graficas?.mrr_por_plan || {});
-      this.renderOrgsTable(this.organizaciones);
+      this.actualizarContadoresFiltros();
+      this.aplicarFiltrosOrganizaciones();
       this.poblarSelectorEdicion(this.organizaciones);
       this.renderAuditoria(data.bitacora_global || []);
     } catch (err) {
       this.notify(`Error al cargar datos globales: ${err.message}`, 'error');
+    }
+  }
+
+  static normalizarTexto(val) {
+    return String(val || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim()
+      .toLowerCase();
+  }
+
+  obtenerOrganizacionesFiltradas() {
+    const planFiltro = SuperAdminApp.normalizarTexto(this.filtros.plan || 'todos');
+    const estadoFiltro = SuperAdminApp.normalizarTexto(this.filtros.estado || 'todos');
+    const busqueda = SuperAdminApp.normalizarTexto(this.filtros.busqueda || '');
+
+    return (this.organizaciones || []).filter((o) => {
+      const planOrg = SuperAdminApp.normalizarTexto(o.plan || 'Pro');
+      const estadoOrg = SuperAdminApp.normalizarTexto(o.estado || 'Activa');
+
+      if (planFiltro !== 'todos' && planOrg !== planFiltro) {
+        return false;
+      }
+      if (estadoFiltro === 'activa' && estadoOrg !== 'activa') {
+        return false;
+      }
+      if (estadoFiltro === 'suspendida' && estadoOrg === 'activa') {
+        return false;
+      }
+      if (busqueda) {
+        const hayNombre = SuperAdminApp.normalizarTexto(o.nombre).includes(busqueda);
+        const hayEmail = SuperAdminApp.normalizarTexto(o.email_propietario).includes(busqueda);
+        if (!hayNombre && !hayEmail) return false;
+      }
+      return true;
+    });
+  }
+
+  actualizarContadoresFiltros() {
+    const orgs = this.organizaciones || [];
+    const conteoPlanes = { freemium: 0, basico: 0, pro: 0, enterprise: 0 };
+    let activas = 0;
+    let suspendidas = 0;
+
+    orgs.forEach((o) => {
+      const p = SuperAdminApp.normalizarTexto(o.plan || 'Pro');
+      if (Object.prototype.hasOwnProperty.call(conteoPlanes, p)) {
+        conteoPlanes[p] += 1;
+      }
+      const esActiva = SuperAdminApp.normalizarTexto(o.estado || 'Activa') === 'activa';
+      if (esActiva) activas += 1;
+      else suspendidas += 1;
+    });
+
+    document.querySelectorAll('[data-count-plan]').forEach((el) => {
+      const key = SuperAdminApp.normalizarTexto(el.getAttribute('data-count-plan'));
+      el.textContent = `(${conteoPlanes[key] ?? 0})`;
+    });
+    document.querySelectorAll('[data-count-estado]').forEach((el) => {
+      const key = SuperAdminApp.normalizarTexto(el.getAttribute('data-count-estado'));
+      el.textContent = `(${key === 'activa' ? activas : suspendidas})`;
+    });
+  }
+
+  aplicarFiltrosOrganizaciones() {
+    const filtradas = this.obtenerOrganizacionesFiltradas();
+    const total = (this.organizaciones || []).length;
+
+    const countEl = document.getElementById('sa-orgs-count');
+    if (countEl) {
+      countEl.textContent = `${filtradas.length} de ${total}`;
+    }
+
+    let activos = 0;
+    if (this.filtros.plan !== 'todos') activos += 1;
+    if (this.filtros.estado !== 'todos') activos += 1;
+    if (this.filtros.busqueda) activos += 1;
+
+    const badgeEl = document.getElementById('sa-filtros-badge');
+    if (badgeEl) {
+      badgeEl.textContent = String(activos);
+      badgeEl.classList.toggle('hidden', activos === 0);
+    }
+
+    const btnLimpiar = document.getElementById('btn-sa-limpiar-filtros');
+    if (btnLimpiar) {
+      btnLimpiar.classList.toggle('hidden', activos === 0);
+    }
+
+    document.querySelectorAll('[data-sa-filter-plan]').forEach((btn) => {
+      const val = btn.getAttribute('data-sa-filter-plan');
+      const isSelected = val === this.filtros.plan;
+      btn.classList.toggle('bg-indigo-600', isSelected);
+      btn.classList.toggle('text-white', isSelected);
+      btn.classList.toggle('border-indigo-600', isSelected);
+      btn.classList.toggle('bg-white', !isSelected);
+      btn.classList.toggle('text-slate-700', !isSelected);
+      btn.classList.toggle('border-slate-200', !isSelected);
+    });
+
+    document.querySelectorAll('[data-sa-filter-estado]').forEach((btn) => {
+      const val = btn.getAttribute('data-sa-filter-estado');
+      const isSelected = val === this.filtros.estado;
+      btn.classList.toggle('bg-indigo-600', isSelected);
+      btn.classList.toggle('text-white', isSelected);
+      btn.classList.toggle('border-indigo-600', isSelected);
+      btn.classList.toggle('bg-white', !isSelected);
+      btn.classList.toggle('text-slate-700', !isSelected);
+      btn.classList.toggle('border-slate-200', !isSelected);
+    });
+
+    this.renderOrgsTable(filtradas);
+  }
+
+  limpiarFiltrosOrganizaciones() {
+    this.filtros = { plan: 'todos', estado: 'todos', busqueda: '' };
+    const searchInput = document.getElementById('sa-filter-search');
+    if (searchInput) searchInput.value = '';
+    this.aplicarFiltrosOrganizaciones();
+  }
+
+  async crearFreemiumsDemo() {
+    const btn = document.getElementById('btn-sa-seed-freemium');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await this.api.post('/superadmin/seed-freemium-demo', {});
+      this.notify(res.mensaje || 'Estéticas Freemium demo listas.', 'success');
+      await this.cargarDashboard();
+      // Abrir filtros y seleccionar Freemium para encontrarlas al instante
+      const panel = document.getElementById('sa-filtros-panel');
+      const toggleBtn = document.getElementById('btn-sa-toggle-filtros');
+      if (panel) panel.classList.remove('hidden');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+      this.filtros.plan = 'Freemium';
+      this.filtros.estado = 'todos';
+      this.aplicarFiltrosOrganizaciones();
+    } catch (err) {
+      this.notify(err.message || 'No se pudieron crear las estéticas Freemium demo.', 'error');
+    } finally {
+      if (btn) btn.disabled = false;
     }
   }
 
@@ -242,7 +424,7 @@ export class SuperAdminApp {
           {
             label: 'MRR ($ MXN)',
             data: values,
-            backgroundColor: ['#6366f1', '#2563eb', '#9333ea'],
+            backgroundColor: ['#10b981', '#0ea5e9', '#6366f1', '#9333ea'],
             borderRadius: 8,
           },
         ],
@@ -261,9 +443,58 @@ export class SuperAdminApp {
     if (!tbody) return;
 
     if (!orgs.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="py-6 text-center text-slate-400 text-xs">No hay organizaciones registradas.</td></tr>`;
+      const hayFiltros =
+        this.filtros.plan !== 'todos' ||
+        this.filtros.estado !== 'todos' ||
+        Boolean(this.filtros.busqueda);
+      const esFiltroFreemium =
+        SuperAdminApp.normalizarTexto(this.filtros.plan) === 'freemium';
+
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" class="py-7 px-3 text-center text-slate-500 text-xs space-y-2.5">
+            <p class="font-semibold">${
+              hayFiltros
+                ? 'No hay organizaciones que coincidan con los filtros seleccionados.'
+                : 'No hay organizaciones registradas.'
+            }</p>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              ${
+                esFiltroFreemium
+                  ? `<button type="button" id="btn-sa-empty-seed-freemium"
+                      class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition cursor-pointer">
+                      <i class="fa-solid fa-flask mr-1"></i>Crear 2 Freemium Demo ahora
+                    </button>`
+                  : ''
+              }
+              ${
+                hayFiltros
+                  ? `<button type="button" id="btn-sa-empty-clear-filters"
+                      class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] transition cursor-pointer">
+                      Limpiar filtros
+                    </button>`
+                  : ''
+              }
+            </div>
+          </td>
+        </tr>`;
+
+      document.getElementById('btn-sa-empty-clear-filters')?.addEventListener('click', () => {
+        this.limpiarFiltrosOrganizaciones();
+      });
+      document.getElementById('btn-sa-empty-seed-freemium')?.addEventListener('click', async () => {
+        await this.crearFreemiumsDemo();
+      });
       return;
     }
+
+    const planBadgeCls = (plan) => {
+      const norm = SuperAdminApp.normalizarTexto(plan);
+      if (norm === 'freemium') return 'bg-emerald-100 text-emerald-800';
+      if (norm === 'basico') return 'bg-sky-100 text-sky-800';
+      if (norm === 'enterprise') return 'bg-purple-100 text-purple-800';
+      return 'bg-indigo-100 text-indigo-800';
+    };
 
     tbody.innerHTML = orgs
       .map((o) => {
@@ -271,7 +502,7 @@ export class SuperAdminApp {
         const esActiva = String(o.estado || 'Activa').toLowerCase() === 'activa';
         const badgeEstado = esActiva
           ? 'bg-emerald-100 text-emerald-700'
-          : 'bg-red-100 text-red-700';
+          : 'bg-amber-100 text-amber-800';
 
         return `
           <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs">
@@ -280,7 +511,7 @@ export class SuperAdminApp {
               <div class="text-[11px] text-slate-500">${o.email_propietario || 'Sin correo asignado'}</div>
             </td>
             <td class="py-2.5 px-2">
-              <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-bold text-[11px]">${o.plan}</span>
+              <span class="px-2 py-0.5 rounded font-bold text-[11px] ${planBadgeCls(o.plan)}">${o.plan}</span>
               <div class="text-[11px] text-slate-500 mt-0.5">$${o.precio_mensual}/mes</div>
             </td>
             <td class="py-2.5 px-2 text-[11px] text-slate-600">
@@ -305,7 +536,7 @@ export class SuperAdminApp {
               <button type="button" data-toggle-org="${o.id}"
                 class="btn-sa-toggle px-2.5 py-1 rounded-lg ${
                   esActiva
-                    ? 'bg-red-50 hover:bg-red-100 text-red-700'
+                    ? 'bg-amber-50 hover:bg-amber-100 text-amber-800'
                     : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'
                 } font-bold text-[11px] cursor-pointer">
                 <i class="fa-solid ${esActiva ? 'fa-ban' : 'fa-circle-check'} mr-1"></i>${
