@@ -2,6 +2,18 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.5.2] - 2026-12-01 - Contenedores de Google AdSense Exclusivos para Plan Freemium (Tarea 2.4)
+
+### Added
+- `frontend/js/core/AdSenseManager.js`: Gestor POO de publicidad que condiciona la inyección dinámica del script `adsbygoogle.js` exclusivamente cuando el plan vigente es `freemium`, renderiza banners no intrusivos en Dashboard y Agenda (con acceso directo al modal de upgrade *"Quitar anuncios"*) y limpia/oculta completamente contenedores y script en planes de pago (`Básico`, `Pro`, `Enterprise`), pantallas de login o cuentas bloqueadas por pago.
+- `backend/routers/operativo.py`: Endpoint autenticado `GET /api/adsense-config` que valida en vivo el plan desde `organizaciones` en base de datos, lee `ADSENSE_CLIENT_ID`, `ADSENSE_SLOT_DASHBOARD`, `ADSENSE_SLOT_AGENDA` y `ADSENSE_TEST_MODE` desde variables de entorno, y devuelve `mostrar_anuncios: False` sin exponer configuración en planes de pago.
+- `backend/tests/test_adsense_freemium.py`: Suite automatizada de 8 pruebas (backend FastAPI + ejecución real de `AdSenseManager.js` en Node.js) validando autenticación JWT, visibilidad exclusiva en `Freemium`, ocultamiento automático en `Básico`/`Pro`/`Enterprise`, desactivación inmediata tras upgrade en vivo y ubicación no intrusiva en el DOM.
+
+### Changed
+- `frontend/index.html`: Incorporación de los contenedores dedicados `#adsense-slot-dashboard` (al pie de `#view-dashboard`) y `#adsense-slot-agenda` (debajo del calendario en `#view-agenda`), sin script estático de AdSense y sin obstruir controles de caja, cobro ni citas.
+- `frontend/js/views/DashboardView.js`, `frontend/js/views/AgendaView.js` y `frontend/js/App.js`: Integración del ciclo de vida de `AdSenseManager` en carga de vistas, cambio de pestañas, inicio de sesión, bloqueo por pago e Impersonate.
+- `backend/main.py`: Actualización de versión de API a `0.5.2`.
+
 ## [v0.5.1] - 2026-11-29 - Blindaje RBAC en Backend (Tarea 2.2), Tokens Temporales de Impersonate y Aprobaciones Remotas
 
 ### Added

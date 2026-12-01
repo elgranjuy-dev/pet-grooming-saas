@@ -7,8 +7,19 @@ export class DashboardView {
   constructor(apiClient, notify) {
     this.api = apiClient;
     this.notify = notify;
+    this.adManager = null;
     this.chartMetodos = null;
     this.chartServicios = null;
+  }
+
+  setAdManager(adManager) {
+    this.adManager = adManager || null;
+  }
+
+  renderAdBanner() {
+    if (this.adManager && typeof this.adManager.renderSlot === 'function') {
+      this.adManager.renderSlot('dashboard');
+    }
   }
 
   init() {
@@ -19,6 +30,7 @@ export class DashboardView {
   }
 
   async load() {
+    this.renderAdBanner();
     try {
       const fecha_local = new Date().toLocaleDateString('sv-SE');
       const data = await this.api.get('/dashboard', { fecha_local });
@@ -26,6 +38,7 @@ export class DashboardView {
       this.renderCharts(data.graficas || {});
       this.renderAlertasStock(data.alertas_stock || []);
       this.renderProximasCitas(data.proximas_citas || []);
+      this.renderAdBanner();
     } catch (err) {
       this.notify(`Error al cargar Dashboard: ${err.message}`, 'error');
     }

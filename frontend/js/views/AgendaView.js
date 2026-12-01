@@ -9,9 +9,20 @@ export class AgendaView {
   constructor(apiClient, notify) {
     this.api = apiClient;
     this.notify = notify;
+    this.adManager = null;
     this.vistaModo = 'dia'; // 'dia' | 'semana'
     this.citasActuales = [];
     this.citaEligiendoPagoId = null;
+  }
+
+  setAdManager(adManager) {
+    this.adManager = adManager || null;
+  }
+
+  renderAdBanner() {
+    if (this.adManager && typeof this.adManager.renderSlot === 'function') {
+      this.adManager.renderSlot('agenda');
+    }
   }
 
   _hoyLocalISO() {
@@ -192,7 +203,9 @@ export class AgendaView {
   }
 
   async load() {
+    this.renderAdBanner();
     await this.cargarCitas();
+    this.renderAdBanner();
   }
 
   abrirModalNuevaCitaEnBloque(fecha, hora = null) {

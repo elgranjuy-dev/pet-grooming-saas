@@ -1,3 +1,4 @@
+import os
 import re
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -38,7 +39,7 @@ from backend.schemas.operativo import (
     UsuarioUpdate,
 )
 from backend.services.autorizaciones import AutorizacionesService
-from backend.services.cuotas import QuotaService
+from backend.services.cuotas import QuotaService, normalizar_nombre_plan
 from backend.services.disponibilidad import AvailabilityEngine
 from backend.services.perfiles_permisos import (
     CATALOGO_PERMISOS,
@@ -159,6 +160,45 @@ def obtener_cuotas_organizacion(
 ) -> Dict[str, Any]:
     """Devuelve el consumo actual y límites (sucursales, usuarios, clientes) del plan vigente."""
     return QuotaService.obtener_resumen_cuotas(db, ctx.organizacion_id)
+
+
+@router.get("/adsense-config")
+def obtener_configuracion_adsense(
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Devuelve la configuración de Google AdSense (Tarea 2.4) exclusivamente cuando el plan
+    vigente en base de datos de la organización autenticada es `Freemium`.
+    En planes de pago (Básico, Pro, Enterprise) devuelve `mostrar_anuncios: False` sin exponer slots.
+    """
+    org = QuotaService.obtener_organizacion(db, ctx.organizacion_id)
+    plan_actual = normalizar_nombre_plan(org.get("plan"))
+    es_freemium = plan_actual.lower() == "freemium"
+
+    if not es_freemium:
+        return {
+            "mostrar_anuncios": False,
+            "plan": plan_actual,
+            "client_id": None,
+            "test_mode": False,
+            "slots": {},
+        }
+
+    raw_client_id = os.getenv("ADSENSE_CLIENT_ID", "").strip()
+    client_id = raw_client_id if re.match(r"^ca-pub-\d{6,}$", raw_client_id) else None
+    test_mode = os.getenv("ADSENSE_TEST_MODE", "").strip().lower() in ("1", "true", "yes", "on")
+
+    return {
+        "mostrar_anuncios": True,
+        "plan": plan_actual,
+        "client_id": client_id,
+        "test_mode": test_mode,
+        "slots": {
+            "dashboard": os.getenv("ADSENSE_SLOT_DASHBOARD", "").strip(),
+            "agenda": os.getenv("ADSENSE_SLOT_AGENDA", "").strip(),
+        },
+    }
 
 
 @router.post("/sucursales")
