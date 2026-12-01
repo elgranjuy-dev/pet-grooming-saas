@@ -2,6 +2,19 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.5.3] - 2026-12-01 - Catálogo Dinámico de Planes, Suscripciones y Add-ons (Tarea 3.1)
+
+### Added
+- `backend/scripts/migrations/001_catalogo_planes_suscripciones_addons.sql`: Migración SQL idempotente para Supabase creando las tablas `planes_catalogo`, `addons_catalogo`, `suscripciones` y `addons_organizacion`, semilla referencial editable (`es_precio_provisional = TRUE`) y sincronización inicial de suscripciones existentes.
+- `backend/services/planes.py` y `backend/schemas/saas.py`: Servicio POO `PlanesService` que lee el catálogo de planes y add-ons en vivo desde Supabase (con fallback automático transparente si la migración aún no se ha ejecutado), consulta suscripciones/add-ons por organización y permite editar precios, cuotas y paquetes desde base de datos sin tocar código.
+- `backend/routers/saas.py`: Endpoints `GET /api/saas/planes` (público para sitio web, registro y modal de upgrade) y `GET /api/saas/suscripcion` (autenticado con JWT por organización).
+- `backend/routers/superadmin.py`, `frontend/superadmin.html` y `frontend/js/SuperAdminApp.js`: Nueva pestaña **Catálogo Planes y Add-ons** y endpoints `GET /api/superadmin/catalogo-planes`, `PATCH /api/superadmin/catalogo-planes/{codigo}`, `PATCH /api/superadmin/catalogo-addons/{codigo}`, `GET/POST /api/superadmin/organizaciones/{org_id}/addons` para ajustar tarifas tras el estudio de costos y competencia.
+- `backend/tests/test_planes_addons.py`: Suite automatizada de pruebas validando modo fallback, lectura viva desde Supabase, edición protegida en Super Admin, asignación de add-ons a organizaciones e integridad de migración SQL y vistas HTML.
+
+### Changed
+- `backend/services/cuotas.py`, `frontend/index.html` y `frontend/js/core/UpgradePlanModal.js`: Sincronización del resumen de cuotas con el catálogo vivo de planes y visualización de la sección de **Complementos Opcionales (Add-ons)** con indicador de tarifas referenciales cuando `es_precio_provisional` está activo.
+- `backend/main.py`: Registro de `saas.router` y actualización de versión de API a `0.5.3`.
+
 ## [v0.5.2] - 2026-12-01 - Contenedores de Google AdSense Exclusivos para Plan Freemium (Tarea 2.4)
 
 ### Added

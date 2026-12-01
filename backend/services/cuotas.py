@@ -187,9 +187,38 @@ class QuotaService:
     def construir_catalogo_planes(
         plan_actual: str,
         plan_sugerido: Optional[str] = None,
+        db: Optional[Client] = None,
     ) -> List[Dict[str, Any]]:
         """Construye la lista ordenada de planes con banderas de plan actual y recomendado."""
         plan_norm = normalizar_nombre_plan(plan_actual)
+        if db is not None:
+            try:
+                from backend.services.planes import PlanesService
+
+                cat = PlanesService.obtener_catalogo(db, incluir_inactivos=False)
+                if cat.get("planes"):
+                    return [
+                        {
+                            "codigo": p["codigo"],
+                            "nombre": p["nombre"],
+                            "precio_mensual": p["precio_mensual"],
+                            "precio_anual": p["precio_anual"],
+                            "descuento_anual_pct": p["descuento_anual_pct"],
+                            "es_precio_provisional": p["es_precio_provisional"],
+                            "max_sucursales": p["max_sucursales"],
+                            "max_usuarios": p["max_usuarios"],
+                            "max_clientes": p["max_clientes"],
+                            "descripcion": p["descripcion"],
+                            "es_plan_actual": normalizar_nombre_plan(p["nombre"]) == plan_norm,
+                            "es_recomendado": bool(
+                                plan_sugerido and normalizar_nombre_plan(p["nombre"]) == plan_sugerido
+                            ),
+                        }
+                        for p in cat["planes"]
+                    ]
+            except Exception:
+                pass
+
         catalogo: List[Dict[str, Any]] = []
         for nombre_plan in ORDEN_PLANES:
             cfg = PLANES_CUOTAS[nombre_plan]
@@ -197,6 +226,7 @@ class QuotaService:
                 {
                     "nombre": cfg["nombre"],
                     "precio_mensual": cfg["precio_mensual"],
+                    "es_precio_provisional": True,
                     "max_sucursales": cfg["max_sucursales"],
                     "max_usuarios": cfg["max_usuarios"],
                     "max_clientes": cfg["max_clientes"],
@@ -256,8 +286,19 @@ class QuotaService:
             plan_actual, recurso=recurso_mas_cercano, usados=usados_mas_cercano
         )
         planes_disponibles = QuotaService.construir_catalogo_planes(
-            plan_actual, plan_sugerido=plan_sugerido
+            plan_actual, plan_sugerido=plan_sugerido, db=db
         )
+
+        addons_disponibles: List[Dict[str, Any]] = []
+        precios_provisionales = True
+        try:
+            from backend.services.planes import PlanesService
+
+            cat = PlanesService.obtener_catalogo(db, incluir_inactivos=False)
+            addons_disponibles = cat.get("addons", [])
+            precios_provisionales = bool(cat.get("precios_provisionales", True))
+        except Exception:
+            pass
 
         return {
             "organizacion_id": org["id"],
@@ -267,6 +308,8 @@ class QuotaService:
             "plan_sugerido": plan_sugerido,
             "cuotas": cuotas,
             "planes_disponibles": planes_disponibles,
+            "addons_disponibles": addons_disponibles,
+            "precios_provisionales": precios_provisionales,
         }
 
     @staticmethod

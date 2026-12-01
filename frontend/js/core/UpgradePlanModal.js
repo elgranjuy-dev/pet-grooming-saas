@@ -111,6 +111,8 @@ export class UpgradePlanModal {
         organizacion_nombre: resumen.organizacion_nombre,
         cuotas_actuales: resumen.cuotas,
         planes_disponibles: resumen.planes_disponibles || UpgradePlanModal.DEFAULT_PLANES,
+        addons_disponibles: resumen.addons_disponibles || [],
+        precios_provisionales: Boolean(resumen.precios_provisionales),
         cargando: false,
       });
     } catch (err) {
@@ -441,6 +443,48 @@ export class UpgradePlanModal {
           }
         });
       });
+    }
+
+    const addonsWrap = document.getElementById('upgrade-modal-addons-wrap');
+    const addonsGrid = document.getElementById('upgrade-modal-addons-grid');
+    const provisionalBadge = document.getElementById('upgrade-modal-provisional-badge');
+    const addons = Array.isArray(state.addons_disponibles) ? state.addons_disponibles : [];
+
+    if (addonsWrap && addonsGrid) {
+      if (addons.length > 0) {
+        addonsWrap.classList.remove('hidden');
+        if (provisionalBadge) {
+          provisionalBadge.classList.toggle('hidden', !state.precios_provisionales);
+        }
+        const iconMap = {
+          mensajeria: 'fa-brands fa-whatsapp text-emerald-600',
+          facturacion: 'fa-solid fa-file-invoice-dollar text-blue-600',
+          capacidad: 'fa-solid fa-store text-indigo-600',
+        };
+        addonsGrid.innerHTML = addons
+          .map((ad) => {
+            const icon = iconMap[ad.categoria] || 'fa-solid fa-puzzle-piece text-slate-600';
+            const precio = Number(ad.precio_mensual || 0).toLocaleString('es-MX');
+            return `
+              <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex flex-col justify-between gap-1.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <i class="${icon} text-xs shrink-0"></i>
+                    <span class="font-bold text-xs text-slate-800 truncate">${this.escapeHtml(ad.nombre)}</span>
+                  </div>
+                  <span class="text-xs font-black text-slate-900 whitespace-nowrap">$${precio}</span>
+                </div>
+                <p class="text-[10px] text-slate-500 leading-snug">${this.escapeHtml(ad.descripcion || '')}</p>
+                <div class="text-[10px] font-semibold text-slate-600">
+                  Incluye: <strong>${Number(ad.cantidad_incluida || 0).toLocaleString('es-MX')}</strong> ${this.escapeHtml(ad.unidad_medida || '')}
+                </div>
+              </div>`;
+          })
+          .join('');
+      } else {
+        addonsWrap.classList.add('hidden');
+        addonsGrid.innerHTML = '';
+      }
     }
   }
 

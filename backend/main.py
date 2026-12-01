@@ -9,12 +9,12 @@ if str(_root_dir) not in sys.path:
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from backend.routers import auth, operativo, superadmin
+from backend.routers import auth, operativo, saas, superadmin
 
 app = FastAPI(
     title="furgo.mx API",
     description="Backend POO Multi-Tenant, Multi-Sucursal y Consola Super Admin de furgo.mx para gestión de estéticas caninas",
-    version="0.5.2",
+    version="0.5.3",
 )
 
 app.add_middleware(
@@ -37,6 +37,7 @@ async def disable_static_cache(request: Request, call_next):
 
 app.include_router(auth.router)
 app.include_router(operativo.router)
+app.include_router(saas.router)
 app.include_router(superadmin.router)
 
 
@@ -45,7 +46,7 @@ def healthcheck():
     """Endpoint de verificación de estado del servicio."""
     return {
         "status": "ok",
-        "version": "0.5.2",
+        "version": "0.5.3",
         "service": "furgo-mx-backend",
     }
 
