@@ -112,6 +112,12 @@
             <span class="sidebar-label">Planes y Sucursales</span>
           </button>
 
+          <button type="button" data-sa-tab="catalogo"
+            class="nav-btn w-full flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition">
+            <i class="fa-solid fa-tags w-5 mr-2 text-center"></i>
+            <span class="sidebar-label">Catálogo Planes y Add-ons</span>
+          </button>
+
           <button type="button" data-sa-tab="auditoria"
             class="nav-btn w-full flex items-center px-3 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white transition">
             <i class="fa-solid fa-fingerprint w-5 mr-2 text-center"></i>
@@ -574,9 +580,66 @@
         </div>
       </section>
 
+      <!-- =================================================================
+           VISTA 5: CATÁLOGO DINÁMICO DE PLANES Y ADD-ONS (EDITABLE)
+      ================================================================== -->
+      <section id="sa-view-catalogo" class="sa-tab-view hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-extrabold text-slate-900 leading-tight">Catálogo Dinámico de Planes y Add-ons</h2>
+            <p class="text-[11px] text-slate-500">
+              Ajusta precios, cuotas y paquetes en un solo lugar tras tu estudio de costos y competencia. Se refleja al instante en <code>/api/saas/planes</code>, modal de upgrade y sitio web.
+            </p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span id="sa-catalogo-origen-badge" class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600">
+              Cargando catálogo...
+            </span>
+            <button id="btn-sa-reload-catalogo" type="button"
+              class="px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer">
+              <i class="fa-solid fa-rotate mr-1"></i>Actualizar
+            </button>
+          </div>
+        </div>
+
+        <div id="sa-catalogo-fallback-alert" class="hidden rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
+          <i class="fa-solid fa-database text-amber-600 mt-0.5"></i>
+          <div>
+            <p class="font-extrabold">Mostrando valores referenciales (migración SQL pendiente en Supabase)</p>
+            <p class="text-[11px] text-amber-800 mt-0.5">
+              Para guardar cambios de precios desde aquí, ejecuta una vez el archivo
+              <code class="px-1.5 py-0.5 rounded bg-amber-100 font-mono">backend/scripts/migrations/001_catalogo_planes_suscripciones_addons.sql</code>
+              en el SQL Editor de Supabase.
+            </p>
+          </div>
+        </div>
+
+        <!-- Planes de Suscripción -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+              <i class="fa-solid fa-layer-group text-indigo-600 mr-1.5"></i>Planes de Suscripción (MXN + IVA)
+            </h3>
+            <span class="text-[11px] text-slate-400">Edita cualquier campo y pulsa Guardar</span>
+          </div>
+          <div id="sa-catalogo-planes-grid" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+        </div>
+
+        <!-- Paquetes Add-on -->
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+              <i class="fa-solid fa-puzzle-piece text-emerald-600 mr-1.5"></i>Paquetes Add-on (WhatsApp, CFDI 4.0 y Capacidad)
+            </h3>
+            <span class="text-[11px] text-slate-400">Precios editables por paquete mensual</span>
+          </div>
+          <div id="sa-catalogo-addons-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+        </div>
+      </section>
+
     </main>
   </div>
 
-  <script type="module" src="./js/SuperAdminApp.js?v=0.9.10"></script>
+  <script type="module" src="./js/SuperAdminApp.js?v=0.9.11"></script>
 </body>
 </html>

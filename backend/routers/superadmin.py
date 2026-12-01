@@ -7,6 +7,11 @@ from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
 from supabase import Client
 from backend.core.database import get_db
 from backend.core.security import SecurityManager
+from backend.schemas.saas import (
+    AddonCatalogoUpdate,
+    AddonOrganizacionAssign,
+    PlanCatalogoUpdate,
+)
 from backend.schemas.superadmin import (
     SucursalTenantCreate,
     SuperAdminLoginRequest,
@@ -15,6 +20,7 @@ from backend.schemas.superadmin import (
 )
 from backend.services.cuotas import PLANES_CUOTAS, QuotaService
 from backend.services.perfiles_permisos import CATALOGO_PERMISOS, PerfilesPermisosService
+from backend.services.planes import PlanesService
 
 router = APIRouter(prefix="/api/superadmin", tags=["Super Admin furgo.mx"])
 
@@ -252,7 +258,13 @@ def obtener_dashboard_superadmin(
 
     organizaciones_enriquecidas = []
     mrr_total = 0
-    mrr_por_plan: Dict[str, int] = {"Freemium": 0, "Básico": 0, "Pro": 0, "Enterprise": 0}
+    catalogo_vivo = PlanesService.obtener_catalogo(db, incluir_inactivos=True)
+    precios_vivos = {
+        p["nombre"]: float(p["precio_mensual"])
+        for p in catalogo_vivo.get("planes", [])
+    }
+
+    mrr_por_plan: Dict[str, float] = {"Freemium": 0, "Básico": 0, "Pro": 0, "Enterprise": 0}
     tenants_por_plan: Dict[str, int] = {"Freemium": 0, "Básico": 0, "Pro": 0, "Enterprise": 0}
 
     activas_count = 0
@@ -260,11 +272,12 @@ def obtener_dashboard_superadmin(
 
     for org in orgs:
         oid = org["id"]
-        plan_nombre = org.get("plan") or "Pro"
-        estado = org.get("estado") or "Activa"
-        precio_plan = PLANES_CONFIG.get(plan_nombre, PLANES_CONFIG["Pro"])[
-            "precio_mensual"
-        ]
+        plan_nombre = org.get("plan") or org.get("plan_nombre") or "Pro"
+        estado = org.get("estado") or org.get("estado_suscripcion") or "Activa"
+        precio_plan = precios_vivos.get(
+            plan_nombre,
+            PLANES_CONFIG.get(plan_nombre, PLANES_CONFIG["Pro"])["precio_mensual"],
+        )
 
         if estado.lower() == "activa":
             activas_count += 1
@@ -797,5 +810,91 @@ def sembrar_freemiums_demo(
         "totales": resumen.get("totales", {}),
         "mensaje": mensaje,
     }
+
+
+@router.get("/catalogo-planes")
+def superadmin_obtener_catalogo_planes(
+    x_superadmin_token: Optional[str] = Header(default=None),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Devuelve el catálogo completo de planes y add-ons (activos e inactivos) para edición en Super Admin."""
+    return PlanesService.obtener_catalogo(db, incluir_inactivos=True)
+
+
+@router.patch("/catalogo-planes/{codigo}")
+def superadmin_actualizar_plan_catalogo(
+    codigo: str,
+    payload: PlanCatalogoUpdate,
+    x_superadmin_token: Optional[str] = Header(default=None),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Actualiza precio, cuotas o estatus provisional de un plan en `planes_catalogo` sin tocar código."""
+    if not (x_superadmin_token or "").strip():
+        raise HTTPException(status_code=401, detail="Token de Super Admin requerido.")
+    plan_actualizado = PlanesService.actualizar_plan_catalogo(
+        db, codigo, payload.model_dump(exclude_none=True)
+    )
+    return {
+        "ok": True,
+        "plan": plan_actualizado,
+        "mensaje": f"Plan '{plan_actualizado['nombre']}' actualizado en el catálogo.",
+    }
+
+
+@router.patch("/catalogo-addons/{codigo}")
+def superadmin_actualizar_addon_catalogo(
+    codigo: str,
+    payload: AddonCatalogoUpdate,
+    x_superadmin_token: Optional[str] = Header(default=None),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Actualiza precio, cuota incluida o estatus provisional de un add-on en `addons_catalogo`."""
+    if not (x_superadmin_token or "").strip():
+        raise HTTPException(status_code=401, detail="Token de Super Admin requerido.")
+    addon_actualizado = PlanesService.actualizar_addon_catalogo(
+        db, codigo, payload.model_dump(exclude_none=True)
+    )
+    return {
+        "ok": True,
+        "addon": addon_actualizado,
+        "mensaje": f"Add-on '{addon_actualizado['nombre']}' actualizado en el catálogo.",
+    }
+
+
+@router.get("/organizaciones/{org_id}/addons")
+def superadmin_listar_addons_organizacion(
+    org_id: str,
+    x_superadmin_token: Optional[str] = Header(default=None),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Consulta la suscripción vigente y add-ons contratados de una organización específica."""
+    return PlanesService.obtener_suscripcion_organizacion(db, org_id)
+
+
+@router.post("/organizaciones/{org_id}/addons")
+def superadmin_asignar_addon_organizacion(
+    org_id: str,
+    payload: AddonOrganizacionAssign,
+    x_superadmin_token: Optional[str] = Header(default=None),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Asigna o actualiza un paquete add-on (WhatsApp, CFDI 4.0, Sucursal extra) a una organización."""
+    if not (x_superadmin_token or "").strip():
+        raise HTTPException(status_code=401, detail="Token de Super Admin requerido.")
+    registro = PlanesService.asignar_addon_organizacion(
+        db,
+        organizacion_id=org_id,
+        addon_codigo=payload.addon_codigo,
+        cantidad_contratada=payload.cantidad_contratada,
+        estado=payload.estado,
+        precio_pactado=payload.precio_pactado,
+        notas=payload.notas or "",
+    )
+    return {
+        "ok": True,
+        "addon_organizacion": registro,
+        "mensaje": f"Add-on '{payload.addon_codigo}' actualizado para la organización.",
+    }
+
 
 

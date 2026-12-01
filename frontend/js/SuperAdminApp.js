@@ -24,6 +24,7 @@ export class SuperAdminApp {
     this.organizaciones = [];
     this.chartMrr = null;
     this.selectedOrgId = null;
+    this.catalogo = null;
     this.filtros = {
       plan: 'todos',
       estado: 'todos',
@@ -42,6 +43,17 @@ export class SuperAdminApp {
 
   isAuthenticated() {
     return Boolean(sessionStorage.getItem(SuperAdminApp.STORAGE_KEY));
+  }
+
+  getSuperAdminToken() {
+    try {
+      const raw = sessionStorage.getItem(SuperAdminApp.STORAGE_KEY);
+      if (!raw) return '';
+      const parsed = JSON.parse(raw);
+      return parsed?.token || '';
+    } catch {
+      return '';
+    }
   }
 
   notify(message, type = 'info') {
@@ -101,6 +113,11 @@ export class SuperAdminApp {
 
     document.getElementById('btn-sa-seed-freemium')?.addEventListener('click', async () => {
       await this.crearFreemiumsDemo();
+    });
+
+    document.getElementById('btn-sa-reload-catalogo')?.addEventListener('click', async () => {
+      await this.cargarCatalogoPlanes();
+      this.notify('Catálogo de planes y add-ons actualizado.', 'info');
     });
 
     // Botón desplegable de filtros (Plan, Estado y búsqueda)
@@ -208,7 +225,7 @@ export class SuperAdminApp {
   async mostrarConsola() {
     document.getElementById('sa-login-screen')?.classList.add('hidden');
     document.getElementById('sa-app-shell')?.classList.remove('hidden');
-    await this.cargarDashboard();
+    await Promise.all([this.cargarDashboard(), this.cargarCatalogoPlanes()]);
   }
 
   switchTab(tabName) {
@@ -219,6 +236,10 @@ export class SuperAdminApp {
     document.querySelectorAll('.sa-tab-view').forEach((sec) => {
       sec.classList.toggle('hidden', sec.id !== `sa-view-${tabName}`);
     });
+
+    if (tabName === 'catalogo') {
+      this.cargarCatalogoPlanes();
+    }
   }
 
   formatCurrency(val) {
@@ -843,6 +864,227 @@ export class SuperAdminApp {
           </tr>`;
       })
       .join('');
+  }
+
+  async cargarCatalogoPlanes() {
+    try {
+      const data = await this.api.get('/superadmin/catalogo-planes');
+      this.catalogo = data;
+
+      // Mantener sincronizados los límites rápidos del selector de Onboarding/Edición
+      (data.planes || []).forEach((p) => {
+        SuperAdminApp.PLAN_LIMITS[p.nombre] = {
+          max_sucursales: Number(p.max_sucursales || 1),
+          max_usuarios: Number(p.max_usuarios || 2),
+          max_clientes: Number(p.max_clientes || 100),
+        };
+      });
+
+      this.renderCatalogoPlanes(data);
+    } catch (err) {
+      this.notify(`No se pudo cargar el catálogo de planes: ${err.message}`, 'warning');
+    }
+  }
+
+  renderCatalogoPlanes(data) {
+    const origenBadge = document.getElementById('sa-catalogo-origen-badge');
+    const fallbackAlert = document.getElementById('sa-catalogo-fallback-alert');
+    const planesGrid = document.getElementById('sa-catalogo-planes-grid');
+    const addonsGrid = document.getElementById('sa-catalogo-addons-grid');
+
+    const enSupabase = data?.origen === 'supabase';
+    if (origenBadge) {
+      origenBadge.textContent = enSupabase
+        ? 'Conectado a Supabase (Editable)'
+        : 'Modo Referencial (Falta Migración SQL 001)';
+      origenBadge.className = enSupabase
+        ? 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800'
+        : 'px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800';
+    }
+    if (fallbackAlert) {
+      fallbackAlert.classList.toggle('hidden', enSupabase);
+    }
+
+    if (planesGrid) {
+      planesGrid.innerHTML = (data?.planes || [])
+        .map(
+          (p) => `
+          <form class="sa-form-plan-catalogo rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5 text-xs" data-plan-codigo="${p.codigo}">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div>
+                <span class="font-extrabold text-sm text-slate-900">${p.nombre}</span>
+                <span class="ml-1.5 text-[10px] font-mono text-slate-400">${p.codigo}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                p.es_precio_provisional ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
+              }">
+                ${p.es_precio_provisional ? 'Provisional' : 'Precio Definitivo'}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Mensual (MXN)</span>
+                <input name="precio_mensual" type="number" step="1" min="0" value="${Number(p.precio_mensual || 0)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold" />
+              </label>
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Anual (MXN)</span>
+                <input name="precio_anual" type="number" step="1" min="0" value="${Number(p.precio_anual || 0)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold" />
+              </label>
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Suc. Extra</span>
+                <input name="precio_sucursal_extra" type="number" step="1" min="0" value="${Number(p.precio_sucursal_extra || 0)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold" />
+              </label>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Máx. Suc.</span>
+                <input name="max_sucursales" type="number" min="1" value="${Number(p.max_sucursales || 1)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" />
+              </label>
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Máx. Usuarios</span>
+                <input name="max_usuarios" type="number" min="1" value="${Number(p.max_usuarios || 2)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" />
+              </label>
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Máx. Clientes</span>
+                <input name="max_clientes" type="number" min="1" value="${Number(p.max_clientes || 100)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs" />
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                <input name="es_precio_provisional" type="checkbox" ${p.es_precio_provisional ? 'checked' : ''} class="rounded border-slate-300" />
+                <span>Precio provisional</span>
+              </label>
+              <button type="submit" class="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white font-bold text-[11px] transition cursor-pointer">
+                <i class="fa-solid fa-floppy-disk mr-1"></i>Guardar
+              </button>
+            </div>
+          </form>`
+        )
+        .join('');
+
+      planesGrid.querySelectorAll('.sa-form-plan-catalogo').forEach((form) => {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          await this.guardarPlanCatalogo(form.getAttribute('data-plan-codigo'), form);
+        });
+      });
+    }
+
+    if (addonsGrid) {
+      addonsGrid.innerHTML = (data?.addons || [])
+        .map(
+          (ad) => `
+          <form class="sa-form-addon-catalogo rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5 text-xs" data-addon-codigo="${ad.codigo}">
+            <div class="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+              <div class="min-w-0">
+                <p class="font-extrabold text-xs text-slate-900 truncate">${ad.nombre}</p>
+                <p class="text-[10px] text-slate-400 font-mono">${ad.codigo} · ${ad.categoria}</p>
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                ad.es_precio_provisional ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
+              }">
+                ${ad.es_precio_provisional ? 'Provisional' : 'Definitivo'}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Precio/mes (MXN)</span>
+                <input name="precio_mensual" type="number" step="1" min="0" value="${Number(ad.precio_mensual || 0)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold" />
+              </label>
+              <label class="block">
+                <span class="block text-[10px] font-bold text-slate-500 mb-0.5">Incluye (${ad.unidad_medida})</span>
+                <input name="cantidad_incluida" type="number" min="0" value="${Number(ad.cantidad_incluida || 0)}"
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold" />
+              </label>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
+                <input name="es_precio_provisional" type="checkbox" ${ad.es_precio_provisional ? 'checked' : ''} class="rounded border-slate-300" />
+                <span>Provisional</span>
+              </label>
+              <button type="submit" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition cursor-pointer">
+                <i class="fa-solid fa-floppy-disk mr-1"></i>Guardar
+              </button>
+            </div>
+          </form>`
+        )
+        .join('');
+
+      addonsGrid.querySelectorAll('.sa-form-addon-catalogo').forEach((form) => {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          await this.guardarAddonCatalogo(form.getAttribute('data-addon-codigo'), form);
+        });
+      });
+    }
+  }
+
+  async guardarPlanCatalogo(codigo, form) {
+    const fd = new FormData(form);
+    const payload = {
+      precio_mensual: Number(fd.get('precio_mensual') || 0),
+      precio_anual: Number(fd.get('precio_anual') || 0),
+      precio_sucursal_extra: Number(fd.get('precio_sucursal_extra') || 0),
+      max_sucursales: Number(fd.get('max_sucursales') || 1),
+      max_usuarios: Number(fd.get('max_usuarios') || 2),
+      max_clientes: Number(fd.get('max_clientes') || 100),
+      es_precio_provisional: form.querySelector('input[name="es_precio_provisional"]')?.checked ?? true,
+    };
+
+    try {
+      const resp = await fetch(`/api/superadmin/catalogo-planes/${encodeURIComponent(codigo)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Superadmin-Token': this.getSuperAdminToken() || 'superadmin-session',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.detail || `Error HTTP ${resp.status}`);
+      this.notify(data.mensaje || 'Plan actualizado.', 'success');
+      await Promise.all([this.cargarCatalogoPlanes(), this.cargarDashboard()]);
+    } catch (err) {
+      this.notify(err.message, 'error');
+    }
+  }
+
+  async guardarAddonCatalogo(codigo, form) {
+    const fd = new FormData(form);
+    const payload = {
+      precio_mensual: Number(fd.get('precio_mensual') || 0),
+      cantidad_incluida: Number(fd.get('cantidad_incluida') || 0),
+      es_precio_provisional: form.querySelector('input[name="es_precio_provisional"]')?.checked ?? true,
+    };
+
+    try {
+      const resp = await fetch(`/api/superadmin/catalogo-addons/${encodeURIComponent(codigo)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Superadmin-Token': this.getSuperAdminToken() || 'superadmin-session',
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data?.detail || `Error HTTP ${resp.status}`);
+      this.notify(data.mensaje || 'Add-on actualizado.', 'success');
+      await this.cargarCatalogoPlanes();
+    } catch (err) {
+      this.notify(err.message, 'error');
+    }
   }
 }
 

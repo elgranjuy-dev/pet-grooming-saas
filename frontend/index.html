@@ -2109,6 +2109,19 @@
           </div>
           <div id="upgrade-modal-planes-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
         </div>
+
+        <!-- Complementos (Add-ons) dinámicos desde /api/saas/planes -->
+        <div id="upgrade-modal-addons-wrap" class="hidden pt-2 border-t border-slate-200/80 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <p class="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              Complementos Opcionales (Add-ons)
+            </p>
+            <span id="upgrade-modal-provisional-badge" class="hidden px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+              Tarifas referenciales · sujetas a confirmación final
+            </span>
+          </div>
+          <div id="upgrade-modal-addons-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5"></div>
+        </div>
       </div>
 
       <!-- Pie del modal -->
@@ -2261,6 +2274,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.12"></script>
+  <script type="module" src="./js/App.js?v=0.9.13"></script>
 </body>
 </html>
