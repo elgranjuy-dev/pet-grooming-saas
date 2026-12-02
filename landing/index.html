@@ -24,7 +24,7 @@
     href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,SOFT,wght@0,9..144,0..100,400..700;1,9..144,0..100,400..600&family=Recursive:MONO,wght@0..1,400..700&family=Roboto+Flex:opsz,slnt,wdth,wght@8..144,-10..0,75..151,100..900&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="./css/styles.css" />
+  <link rel="stylesheet" href="./css/styles.css?v=3.1b" />
 
   <script type="application/ld+json">
     {
@@ -36,9 +36,10 @@
       "operatingSystem": "Web",
       "description": "CRM SaaS multi-sucursal para estéticas caninas: agenda inteligente, expedientes de clientes y mascotas, tarjeta de lealtad QR, inventario y corte de caja.",
       "offers": {
+        "@context": "https://schema.org",
         "@type": "AggregateOffer",
         "priceCurrency": "MXN",
-        "lowPrice": "499",
+        "lowPrice": "0",
         "highPrice": "2499"
       }
     }
@@ -72,7 +73,7 @@
         <ul class="nav-links">
           <li><a href="#manifiesto" data-roll>(01) Manifiesto</a></li>
           <li><a href="#testdrive" data-roll>(02) Test drive</a></li>
-          <li><a href="#enuso" data-roll>(03) En uso</a></li>
+          <li><a href="#disenos" data-roll>(04) Galería</a></li>
           <li><a href="#planes" data-roll>(05) Planes</a></li>
         </ul>
       </nav>
@@ -81,8 +82,8 @@
         <button id="btn-open-login-desktop" type="button" class="btn btn--ghost btn--sm" data-open-login data-roll>
           Iniciar sesión
         </button>
-        <a id="cta-nav-trial" href="#demo" class="btn btn--primary btn--sm" data-magnetic data-roll>
-          Probar gratis
+        <a id="cta-nav-trial" href="./registro.html" class="btn btn--primary btn--sm" data-magnetic data-roll>
+          Crear cuenta gratis
         </a>
       </div>
 
@@ -106,15 +107,15 @@
       <ul class="mobile-nav-list">
         <li><a href="#manifiesto" data-close-mobile>(01) Manifiesto</a></li>
         <li><a href="#testdrive" data-close-mobile>(02) Test drive</a></li>
-        <li><a href="#enuso" data-close-mobile>(03) En uso</a></li>
+        <li><a href="#disenos" data-close-mobile>(04) Galería</a></li>
         <li><a href="#planes" data-close-mobile>(05) Planes</a></li>
       </ul>
       <div class="mobile-drawer-actions">
         <button id="btn-open-login-mobile" type="button" class="btn btn--secondary btn--full" data-open-login>
           Iniciar sesión en mi estética
         </button>
-        <a href="#demo" class="btn btn--primary btn--full" data-close-mobile>
-          Solicitar demo y prueba gratis
+        <a href="./registro.html" class="btn btn--primary btn--full" data-close-mobile>
+          Crear cuenta gratis
         </a>
       </div>
     </div>
@@ -641,7 +642,78 @@
     </section>
 
     <!-- ===================================================================
-         (05) CONFIGURADOR INTERACTIVO DE PLAN — KERN SOCIETY "LARGE PRINT"
+         (04B) GALERÍA — ESPACIOS RESERVADOS PARA TUS DISEÑOS PROPIOS
+    ==================================================================== -->
+    <section id="disenos" class="design-showcase-section">
+      <div class="container">
+        <div class="reveal">
+          <span class="chapter-tag"><span class="chapter-tag__num">(04)</span> Galería y Pantallas</span>
+          <h2 class="section-heading" data-split>Pensado para tu <em>estética real</em>.</h2>
+          <p class="section-lead">
+            Espacios listos para mostrar tu identidad visual, pantallas oficiales del CRM y la experiencia
+            móvil de tus clientes. Solo coloca tus archivos en <code>landing/assets/custom/</code>.
+          </p>
+        </div>
+
+        <div class="design-slots-grid">
+          <div class="design-slots-stack">
+            <article class="design-slot-card reveal" data-design-slot="hero-showcase">
+              <div class="design-slot-canvas design-slot-canvas--wide">
+                <img src="./assets/heeler-banner.jpg" data-custom-src="./assets/custom/hero-showcase.webp" alt="Escaparate principal furgo.mx" loading="lazy" />
+                <div class="design-slot-overlay">
+                  <span class="design-slot-spec">SLOT 01 · 16:9 (1600×900 px)</span>
+                  <span class="design-slot-spec">Arte principal de marca</span>
+                </div>
+              </div>
+              <div class="design-slot-meta">
+                <div>
+                  <h3>Campaña &amp; Identidad Visual</h3>
+                  <p>Espacio panorámico para tu fotografía principal, banner de lanzamiento o escena de estética canina.</p>
+                </div>
+                <span class="design-slot-path">hero-showcase.webp</span>
+              </div>
+            </article>
+
+            <article class="design-slot-card reveal" data-design-slot="crm-preview">
+              <div class="design-slot-canvas design-slot-canvas--screen">
+                <img src="./assets/testdrive-abstract.jpg" data-custom-src="./assets/custom/crm-preview.webp" alt="Vista del CRM furgo.mx" loading="lazy" />
+                <div class="design-slot-overlay">
+                  <span class="design-slot-spec">SLOT 02 · 16:10 (1440×900 px)</span>
+                  <span class="design-slot-spec">Agenda &amp; Expediente Canino</span>
+                </div>
+              </div>
+              <div class="design-slot-meta">
+                <div>
+                  <h3>Captura Real del Panel Operativo</h3>
+                  <p>Ideal para tu mockup de escritorio mostrando Agenda sin traslapes, ficha técnica de navajas y caja.</p>
+                </div>
+                <span class="design-slot-path">crm-preview.webp</span>
+              </div>
+            </article>
+          </div>
+
+          <article class="design-slot-card reveal" data-design-slot="mobile-showcase">
+            <div class="design-slot-canvas design-slot-canvas--portrait">
+              <img src="./assets/heeler-hero.jpg" data-custom-src="./assets/custom/mobile-showcase.webp" alt="Experiencia móvil y tarjeta de lealtad QR furgo.mx" loading="lazy" />
+              <div class="design-slot-overlay">
+                <span class="design-slot-spec">SLOT 03 · 4:5 (960×1200 px)</span>
+                <span class="design-slot-spec">Móvil + Tarjeta Lealtad QR</span>
+              </div>
+            </div>
+            <div class="design-slot-meta">
+              <div>
+                <h3>Experiencia Móvil &amp; Tarjeta QR</h3>
+                <p>Formato vertical para destacar el celular del estilista, autorizaciones remotas y tarjeta de sellos.</p>
+              </div>
+              <span class="design-slot-path">mobile-showcase.webp</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================
+         (05) CONFIGURADOR INTERACTIVO DE PLAN + ADD-ONS (CONECTADO A /api/saas/planes)
     ==================================================================== -->
     <section id="planes" class="pricing-section">
       <div class="container">
@@ -649,9 +721,12 @@
           <span class="chapter-tag"><span class="chapter-tag__num">(05)</span> Licenciamiento</span>
           <h2 class="section-heading" data-split>Precios en <em>letra grande</em>.</h2>
           <p class="section-lead">
-            Arma tu plan en dos clics. Todos incluyen 14 días de prueba gratis sin tarjeta y
-            actualizaciones continuas.
+            Empieza gratis con Plan Freemium o elige un plan sin anuncios para escalar tu operación.
+            Sin plazos forzosos ni letras chiquitas.
           </p>
+          <div id="landing-pricing-provisional" class="pricing-provisional-note" hidden>
+            <span>Tarifas referenciales · conectadas en vivo a tu catálogo de furgo.mx</span>
+          </div>
         </div>
 
         <div class="configurator-grid">
@@ -661,10 +736,14 @@
                 <span class="step-badge">1</span>
                 Elige el tamaño de tu operación
               </div>
-              <div class="option-pills" role="group" aria-label="Seleccionar plan por sucursales">
+              <div class="option-pills option-pills--four" role="group" aria-label="Seleccionar plan por sucursales">
+                <button type="button" class="option-card" data-cfg-plan="freemium">
+                  <strong>Freemium</strong>
+                  <span>$0 · 1 suc. · con Ads</span>
+                </button>
                 <button type="button" class="option-card" data-cfg-plan="basico">
                   <strong>Básico</strong>
-                  <span>1 sucursal · 5 usuarios</span>
+                  <span>1 sucursal · sin Ads</span>
                 </button>
                 <button type="button" class="option-card is-selected" data-cfg-plan="pro">
                   <strong>Pro</strong>
@@ -690,18 +769,18 @@
                 </button>
                 <button type="button" class="option-card" data-cfg-billing="annual">
                   <strong>Anual</strong>
-                  <span>Ahorra 20% cada mes</span>
-                  <span class="save-pill">-20% OFF</span>
+                  <span>Ahorra pagando anualidad</span>
+                  <span class="save-pill">Ahorro anual</span>
                 </button>
               </div>
             </div>
 
             <div style="font-family:var(--font-mono);font-size:0.78rem;color:var(--ink-secondary);padding-top:0.4rem;border-top:1px solid var(--border-hairline);">
-              Incluye onboarding en 1 clic, subdominio propio, respaldo en la nube y soporte en español.
+              Incluye alta self-service inmediata, subdominio propio, respaldo en la nube y soporte en español.
             </div>
           </div>
 
-          <aside class="config-summary reveal" data-spotlight data-cursor="ACTIVAR PLAN" aria-live="polite">
+          <aside class="config-summary reveal" data-spotlight data-cursor="CREAR CUENTA" aria-live="polite">
             <div>
               <div class="summary-top-tag">
                 <span>Plan seleccionado</span>
@@ -721,25 +800,43 @@
             </div>
 
             <button id="btn-cfg-select" type="button" class="btn btn--light btn--lg btn--full" data-magnetic>
-              Probar 14 días gratis con este plan →
+              Crear cuenta con este plan →
             </button>
           </aside>
         </div>
 
-        <!-- Quick 3-plan reference strip -->
-        <div class="tiers-mini-strip reveal">
+        <!-- Quick 4-plan reference strip -->
+        <div class="tiers-mini-strip tiers-mini-strip--four reveal">
+          <button type="button" class="tier-mini" data-cfg-plan="freemium">
+            <div><strong>Freemium</strong><span>1 suc. · 2 usuarios · 100 clientes</span></div>
+            <span class="tier-mini__price" data-mini-price="freemium">Gratis</span>
+          </button>
           <button type="button" class="tier-mini" data-cfg-plan="basico">
-            <div><strong>Básico</strong><span>1 sucursal · 5 usuarios · 500 clientes</span></div>
+            <div><strong>Básico</strong><span>1 suc. · 5 usuarios · 500 clientes</span></div>
             <span class="tier-mini__price" data-mini-price="basico">$499</span>
           </button>
           <button type="button" class="tier-mini is-selected" data-cfg-plan="pro">
-            <div><strong>Pro</strong><span>5 sucursales · 25 usuarios · 5,000 clientes</span></div>
+            <div><strong>Pro</strong><span>5 suc. · 25 usuarios · 5,000 clientes</span></div>
             <span class="tier-mini__price" data-mini-price="pro">$999</span>
           </button>
           <button type="button" class="tier-mini" data-cfg-plan="enterprise">
-            <div><strong>Enterprise</strong><span>20 sucursales · 100 usuarios · 50k clientes</span></div>
+            <div><strong>Enterprise</strong><span>20 suc. · 100 usuarios · 50k clientes</span></div>
             <span class="tier-mini__price" data-mini-price="enterprise">$2,499</span>
           </button>
+        </div>
+
+        <!-- Complementos opcionales (Add-ons) cargados dinámicamente desde /api/saas/planes -->
+        <div class="addons-strip reveal">
+          <div class="addons-strip__head">
+            <div>
+              <h3 class="addons-strip__title">Complementos opcionales (Add-ons)</h3>
+              <p class="addons-strip__sub">
+                Suma WhatsApp Business, timbrado CFDI 4.0 ante el SAT o sucursales extra solo cuando los necesites.
+              </p>
+            </div>
+            <a href="./registro.html" class="btn btn--secondary btn--sm">Configurar al registrarme →</a>
+          </div>
+          <div id="landing-addons-grid" class="addons-grid"></div>
         </div>
       </div>
     </section>
@@ -950,18 +1047,19 @@
         <div class="footer-col">
           <h4>Acceso clientes</h4>
           <ul>
+            <li><a href="./registro.html">Crear cuenta gratis</a></li>
             <li><a href="#" data-open-login>Iniciar sesión en CRM</a></li>
-            <li><a href="#demo">Prueba gratis 14 días</a></li>
             <li><a href="#faq">Preguntas frecuentes</a></li>
           </ul>
         </div>
 
         <div class="footer-col">
-          <h4>Contacto</h4>
+          <h4>Legal y Contacto</h4>
           <ul>
+            <li><a href="./privacidad.html">Aviso de Privacidad</a></li>
+            <li><a href="./terminos.html">Términos y Condiciones</a></li>
             <li><a href="#" data-whatsapp-link data-wa-context="footer">WhatsApp Ventas</a></li>
             <li><a href="mailto:hola@furgo.mx">hola@furgo.mx</a></li>
-            <li><span>Ciudad de México · México</span></li>
           </ul>
         </div>
       </div>
@@ -1002,6 +1100,6 @@
     <span>WhatsApp</span>
   </a>
 
-  <script src="./js/main.js"></script>
+  <script src="./js/main.js?v=3.1b"></script>
 </body>
 </html>

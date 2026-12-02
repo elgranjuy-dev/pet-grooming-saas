@@ -414,26 +414,57 @@ function initRoiCalculator() {
 /* =========================================================================
    6. (05) KERN SOCIETY INTERACTIVE PRICING CONFIGURATOR
    ========================================================================= */
+function initCustomDesignSlots() {
+  document.querySelectorAll('img[data-custom-src]').forEach((img) => {
+    const customSrc = img.getAttribute('data-custom-src');
+    if (!customSrc) return;
+    const probe = new Image();
+    probe.onload = () => {
+      img.src = customSrc;
+    };
+    probe.src = customSrc;
+  });
+}
+
 function initPricingConfigurator() {
   const planBtns = Array.from(document.querySelectorAll('[data-cfg-plan]'));
   const billingBtns = Array.from(document.querySelectorAll('[data-cfg-billing]'));
   const selectBtn = document.getElementById('btn-cfg-select');
+  const addonsGrid = document.getElementById('landing-addons-grid');
+  const provisionalBanner = document.getElementById('landing-pricing-provisional');
   if (!planBtns.length) return;
 
   const PLANS = {
-    basico: {
-      title: 'furgo.mx Básico',
-      badge: 'ESTÉTICA INDEPENDIENTE',
-      desc: 'Ideal para dejar la libreta y ordenar agenda, expedientes y caja en 1 sucursal.',
-      monthly: 499,
-      annual: 399,
-      formPlan: 'Básico — $499/mes',
+    freemium: {
+      title: 'furgo.mx Freemium',
+      badge: 'GRATIS CON ADS',
+      desc: 'Inicia tu estética canina sin costo fijo mensual. Incluye espacios publicitarios de Google AdSense.',
+      monthly: 0,
+      annual: 0,
+      discountPct: 0,
+      formPlan: 'Freemium — Gratis',
       formBranches: '1 sucursal',
       quotas: [
         '1 sucursal operativa con subdominio propio',
+        'Hasta 2 usuarios con inicio de turno por PIN',
+        'Hasta 100 clientes y expedientes caninos',
+        'Agenda, caja e inventario base (con Google Ads)',
+      ],
+    },
+    basico: {
+      title: 'furgo.mx Básico',
+      badge: 'ESTÉTICA INDEPENDIENTE',
+      desc: 'Operación diaria libre de anuncios para estéticas independientes en crecimiento.',
+      monthly: 499,
+      annual: 416,
+      discountPct: 16,
+      formPlan: 'Básico — $499/mes',
+      formBranches: '1 sucursal',
+      quotas: [
+        'Sin anuncios publicitarios',
+        '1 sucursal operativa con subdominio propio',
         'Hasta 5 usuarios con inicio de turno por PIN',
         'Hasta 500 clientes con expedientes y tarjeta QR',
-        'Agenda inteligente + POS, inventario y corte de caja',
       ],
     },
     pro: {
@@ -441,14 +472,15 @@ function initPricingConfigurator() {
       badge: 'MÁS ELEGIDO',
       desc: 'Para estéticas con equipo completo o en expansión multi-sucursal.',
       monthly: 999,
-      annual: 799,
+      annual: 833,
+      discountPct: 16,
       formPlan: 'Pro — $999/mes',
       formBranches: '2 a 5 sucursales',
       quotas: [
+        'Sin anuncios publicitarios',
         'Hasta 5 sucursales sincronizadas en tiempo real',
         'Hasta 25 usuarios con reloj checador por PIN',
         'Hasta 5,000 clientes con teléfonos enmascarados',
-        'Matriz granular de permisos por módulo y KPIs en vivo',
       ],
     },
     enterprise: {
@@ -456,25 +488,87 @@ function initPricingConfigurator() {
       badge: 'CADENAS Y FRANQUICIAS',
       desc: 'Control global, auditoría completa y soporte prioritario para redes de estéticas.',
       monthly: 2499,
-      annual: 1999,
+      annual: 2083,
+      discountPct: 16,
       formPlan: 'Enterprise — $2,499/mes',
       formBranches: '6 o más sucursales',
       quotas: [
+        'Sin anuncios publicitarios',
         'Hasta 20 sucursales bajo una misma consola',
         'Hasta 100 usuarios + modo Impersonate en vivo',
         'Hasta 50,000 clientes y bitácora global de auditoría',
-        'Onboarding asistido y soporte prioritario por WhatsApp',
       ],
     },
   };
+
+  let addonsCatalog = [
+    {
+      codigo: 'whatsapp_pack_200',
+      nombre: 'WhatsApp Business 200',
+      categoria: 'mensajeria',
+      descripcion: 'Recordatorios automáticos de cita y avisos de mascota lista por WhatsApp.',
+      precio_mensual: 149,
+      cantidad_incluida: 200,
+      unidad_medida: 'mensajes/mes',
+    },
+    {
+      codigo: 'cfdi_pack_50',
+      nombre: 'Timbrado CFDI 4.0 (50 timbres)',
+      categoria: 'facturacion',
+      descripcion: 'Facturación CFDI 4.0 ante el SAT sin amarre a terminal bancaria.',
+      precio_mensual: 149,
+      cantidad_incluida: 50,
+      unidad_medida: 'timbres/mes',
+    },
+    {
+      codigo: 'sucursal_extra',
+      nombre: 'Sucursal Adicional',
+      categoria: 'capacidad',
+      descripcion: 'Agrega una sucursal independiente adicional sin cambiar de plan.',
+      precio_mensual: 299,
+      cantidad_incluida: 1,
+      unidad_medida: 'sucursal/mes',
+    },
+  ];
 
   let activePlan = 'pro';
   let activeBilling = 'monthly';
 
   const checkSvg = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12" /></svg>`;
 
+  function renderAddons() {
+    if (!addonsGrid) return;
+    const catLabels = {
+      mensajeria: 'Mensajería',
+      facturacion: 'Facturación SAT',
+      capacidad: 'Capacidad',
+      otro: 'Complemento',
+    };
+    addonsGrid.innerHTML = addonsCatalog
+      .map(
+        (ad) => `
+        <article class="addon-card">
+          <div>
+            <div class="addon-card__top">
+              <div>
+                <span class="addon-card__cat">${escapeHtml(catLabels[ad.categoria] || 'Add-on')}</span>
+                <h4 class="addon-card__name">${escapeHtml(ad.nombre)}</h4>
+              </div>
+              <span class="addon-card__price">${formatMXN(ad.precio_mensual)}</span>
+            </div>
+            <p class="addon-card__desc">${escapeHtml(ad.descripcion || '')}</p>
+          </div>
+          <div class="addon-card__foot">
+            <span>Incluye ${Number(ad.cantidad_incluida || 0).toLocaleString('es-MX')} ${escapeHtml(ad.unidad_medida || '')}</span>
+            <span>+ IVA / mes</span>
+          </div>
+        </article>`
+      )
+      .join('');
+  }
+
   function render() {
-    const p = PLANS[activePlan];
+    const p = PLANS[activePlan] || PLANS.pro;
     const isAnnual = activeBilling === 'annual';
     const price = isAnnual ? p.annual : p.monthly;
 
@@ -484,13 +578,20 @@ function initPricingConfigurator() {
     document.getElementById('cfg-badge').textContent = p.badge;
     document.getElementById('cfg-title').textContent = p.title;
     document.getElementById('cfg-desc').textContent = p.desc;
-    document.getElementById('cfg-price').textContent = formatMXN(price);
-    document.getElementById('cfg-period').textContent = isAnnual ? 'MXN / mes (anual -20%)' : 'MXN / mes';
-    document.getElementById('cfg-quotas').innerHTML = p.quotas.map((q) => `<li>${checkSvg}<span>${q}</span></li>`).join('');
+    document.getElementById('cfg-price').textContent = price === 0 ? 'Gratis' : formatMXN(price);
+    document.getElementById('cfg-period').textContent =
+      price === 0
+        ? '· incluye Google Ads'
+        : isAnnual
+        ? `MXN / mes (anual -${p.discountPct || 16}%)`
+        : 'MXN / mes + IVA';
+    document.getElementById('cfg-quotas').innerHTML = p.quotas.map((q) => `<li>${checkSvg}<span>${escapeHtml(q)}</span></li>`).join('');
 
     Object.entries(PLANS).forEach(([key, spec]) => {
       const el = document.querySelector(`[data-mini-price="${key}"]`);
-      if (el) el.textContent = formatMXN(isAnnual ? spec.annual : spec.monthly);
+      if (!el) return;
+      const val = isAnnual ? spec.annual : spec.monthly;
+      el.textContent = val === 0 ? 'Gratis' : formatMXN(val);
     });
   }
 
@@ -509,16 +610,46 @@ function initPricingConfigurator() {
   });
 
   selectBtn?.addEventListener('click', () => {
-    const p = PLANS[activePlan];
-    const planSelect = document.getElementById('input-plan');
-    const branchSelect = document.getElementById('input-sucursales');
-    if (planSelect) planSelect.value = p.formPlan;
-    if (branchSelect) branchSelect.value = p.formBranches;
-    document.getElementById('demo')?.scrollIntoView({ behavior: 'smooth' });
-    window.setTimeout(() => document.getElementById('input-nombre')?.focus({ preventScroll: true }), 450);
+    const billing = activeBilling === 'annual' ? 'anual' : 'mensual';
+    window.location.href = `./registro.html?plan=${encodeURIComponent(activePlan)}&billing=${encodeURIComponent(billing)}`;
   });
 
   render();
+  renderAddons();
+
+  // Hidratación en vivo desde GET /api/saas/planes (Tarea 3.1)
+  fetch('/api/saas/planes', { cache: 'no-store' })
+    .then((resp) => (resp.ok ? resp.json() : null))
+    .then((data) => {
+      if (!data) return;
+      if (provisionalBanner) {
+        provisionalBanner.hidden = !data.precios_provisionales;
+      }
+      if (Array.isArray(data.planes)) {
+        data.planes.forEach((item) => {
+          const code = String(item.codigo || '').toLowerCase();
+          if (!PLANS[code]) return;
+          const monthly = Number(item.precio_mensual || 0);
+          const annualMonthlyEq = item.precio_anual ? Math.round(Number(item.precio_anual) / 12) : monthly;
+          PLANS[code].title = `furgo.mx ${item.nombre}`;
+          PLANS[code].desc = item.descripcion || PLANS[code].desc;
+          PLANS[code].monthly = monthly;
+          PLANS[code].annual = annualMonthlyEq;
+          PLANS[code].discountPct = Number(item.descuento_anual_pct || 0);
+          if (Array.isArray(item.caracteristicas) && item.caracteristicas.length) {
+            PLANS[code].quotas = item.caracteristicas;
+          }
+        });
+      }
+      if (Array.isArray(data.addons) && data.addons.length) {
+        addonsCatalog = data.addons;
+      }
+      render();
+      renderAddons();
+    })
+    .catch(() => {
+      // Mantiene valores referenciales offline
+    });
 }
 
 /* =========================================================================
@@ -903,6 +1034,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initTestDriveSandbox();
   initTestDriveBackdrop();
   initRoiCalculator();
+  initCustomDesignSlots();
   initPricingConfigurator();
   initFaq();
   initDemoForm();

@@ -8,13 +8,14 @@ if str(_root_dir) not in sys.path:
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from backend.routers import auth, operativo, saas, superadmin
 
 app = FastAPI(
     title="furgo.mx API",
     description="Backend POO Multi-Tenant, Multi-Sucursal y Consola Super Admin de furgo.mx para gestión de estéticas caninas",
-    version="0.5.3",
+    version="0.5.4",
 )
 
 app.add_middleware(
@@ -46,9 +47,28 @@ def healthcheck():
     """Endpoint de verificación de estado del servicio."""
     return {
         "status": "ok",
-        "version": "0.5.3",
+        "version": "0.5.4",
         "service": "furgo-mx-backend",
     }
+
+
+@app.get("/registro", include_in_schema=False)
+def redirect_registro(request: Request):
+    """Atajo limpio hacia la pantalla de registro integrada en el sitio comercial."""
+    qs = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(url=f"/landing/registro.html{qs}", status_code=307)
+
+
+@app.get("/privacidad", include_in_schema=False)
+def redirect_privacidad():
+    """Atajo limpio hacia el Aviso de Privacidad Integral (LFPDPPP)."""
+    return RedirectResponse(url="/landing/privacidad.html", status_code=307)
+
+
+@app.get("/terminos", include_in_schema=False)
+def redirect_terminos():
+    """Atajo limpio hacia los Términos y Condiciones SaaS."""
+    return RedirectResponse(url="/landing/terminos.html", status_code=307)
 
 
 # Servir landing page comercial en /landing (manteniendo la carpeta landing/ independiente)
