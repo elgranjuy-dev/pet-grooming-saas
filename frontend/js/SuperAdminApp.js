@@ -7,7 +7,8 @@
  * - Onboarding 1-Click de nuevos clientes furgo.mx (Organización + Sucursal + Usuario PIN + Agenda)
  * - Gestión de planes, cuotas, expansión de sucursales y Kill-Switch (Activa/Suspendida)
  */
-import { ApiClient } from './core/ApiClient.js';
+import { ApiClient } from './core/ApiClient.js?v=0.9.9';
+import { escapeHtml } from './core/sanitize.js?v=1.0.0';
 
 export class SuperAdminApp {
   static STORAGE_KEY = 'furgo_superadmin_session_v1';
@@ -21,6 +22,7 @@ export class SuperAdminApp {
 
   constructor() {
     this.api = new ApiClient();
+    this.api.setSuperAdminTokenProvider(() => this.getSuperAdminToken());
     this.organizaciones = [];
     this.chartMrr = null;
     this.selectedOrgId = null;
@@ -42,7 +44,7 @@ export class SuperAdminApp {
   }
 
   isAuthenticated() {
-    return Boolean(sessionStorage.getItem(SuperAdminApp.STORAGE_KEY));
+    return Boolean(this.getSuperAdminToken());
   }
 
   getSuperAdminToken() {
@@ -71,7 +73,7 @@ export class SuperAdminApp {
     toast.className = `px-4 py-3 rounded-xl shadow-lg text-xs font-semibold flex items-center gap-2 ${
       palette[type] || palette.info
     }`;
-    toast.innerHTML = `<i class="fa-solid fa-crown"></i><span>${message}</span>`;
+    toast.innerHTML = `<i class="fa-solid fa-crown"></i><span>${escapeHtml(message)}</span>`;
     container.appendChild(toast);
 
     setTimeout(() => toast.remove(), 4000);
@@ -261,6 +263,12 @@ export class SuperAdminApp {
       this.poblarSelectorEdicion(this.organizaciones);
       this.renderAuditoria(data.bitacora_global || []);
     } catch (err) {
+      if (err?.status === 401) {
+        sessionStorage.removeItem(SuperAdminApp.STORAGE_KEY);
+        this.mostrarLogin();
+        this.notify('Tu sesión de Super Admin expiró. Inicia sesión nuevamente.', 'warning');
+        return;
+      }
       this.notify(`Error al cargar datos globales: ${err.message}`, 'error');
     }
   }
@@ -528,24 +536,24 @@ export class SuperAdminApp {
         return `
           <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs">
             <td class="py-2.5 px-2">
-              <div class="font-bold text-slate-900">${o.nombre}</div>
-              <div class="text-[11px] text-slate-500">${o.email_propietario || 'Sin correo asignado'}</div>
+              <div class="font-bold text-slate-900">${escapeHtml(o.nombre)}</div>
+              <div class="text-[11px] text-slate-500">${escapeHtml(o.email_propietario || 'Sin correo asignado')}</div>
             </td>
             <td class="py-2.5 px-2">
-              <span class="px-2 py-0.5 rounded font-bold text-[11px] ${planBadgeCls(o.plan)}">${o.plan}</span>
-              <div class="text-[11px] text-slate-500 mt-0.5">$${o.precio_mensual}/mes</div>
+              <span class="px-2 py-0.5 rounded font-bold text-[11px] ${planBadgeCls(o.plan)}">${escapeHtml(o.plan)}</span>
+              <div class="text-[11px] text-slate-500 mt-0.5">$${Number(o.precio_mensual || 0)}/mes</div>
             </td>
             <td class="py-2.5 px-2 text-[11px] text-slate-600">
-              <div><strong>Suc:</strong> ${u.sucursales_usadas}/${u.max_sucursales}</div>
-              <div><strong>Usr:</strong> ${u.usuarios_usados}/${u.max_usuarios} · <strong>Cli:</strong> ${u.clientes_usados}/${u.max_clientes}</div>
+              <div><strong>Suc:</strong> ${Number(u.sucursales_usadas || 0)}/${Number(u.max_sucursales || 0)}</div>
+              <div><strong>Usr:</strong> ${Number(u.usuarios_usados || 0)}/${Number(u.max_usuarios || 0)} · <strong>Cli:</strong> ${Number(u.clientes_usados || 0)}/${Number(u.max_clientes || 0)}</div>
             </td>
             <td class="py-2.5 px-2">
               <span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${badgeEstado}">
-                ${o.estado || 'Activa'}
+                ${escapeHtml(o.estado || 'Activa')}
               </span>
             </td>
             <td class="py-2.5 px-2 text-right space-x-1 whitespace-nowrap">
-              <button type="button" data-impersonate-org="${o.id}"
+              <button type="button" data-impersonate-org="${escapeHtml(o.id)}"
                 class="btn-sa-impersonate px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] shadow-2xs transition cursor-pointer"
                 title="Ingresar directamente al panel de esta empresa sin credenciales">
                 <i class="fa-solid fa-user-secret mr-1"></i>Impersonate
@@ -855,12 +863,12 @@ export class SuperAdminApp {
           : '-';
         return `
           <tr class="border-b border-slate-100 text-xs">
-            <td class="py-2 px-3 text-slate-500 whitespace-nowrap">${fechaFmt}</td>
-            <td class="py-2 px-3 font-semibold text-slate-800">${ev.usuario_nombre} (${ev.rol})</td>
+            <td class="py-2 px-3 text-slate-500 whitespace-nowrap">${escapeHtml(fechaFmt)}</td>
+            <td class="py-2 px-3 font-semibold text-slate-800">${escapeHtml(ev.usuario_nombre)} (${escapeHtml(ev.rol)})</td>
             <td class="py-2 px-3">
-              <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[11px]">${ev.accion}</span>
+              <span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-[11px]">${escapeHtml(ev.accion)}</span>
             </td>
-            <td class="py-2 px-3 text-slate-600">${ev.detalle || '-'}</td>
+            <td class="py-2 px-3 text-slate-600">${escapeHtml(ev.detalle || '-')}</td>
           </tr>`;
       })
       .join('');

@@ -3,10 +3,11 @@ import hmac
 import re
 from typing import Any, Dict, List, Optional
 import jwt
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
 from supabase import Client
 from backend.core.database import get_db
+from backend.core.rate_limit import auth_rate_limiter, get_client_ip
 from backend.core.rbac import SessionContext, _validar_admin_impersonate, get_current_session
 from backend.core.security import SecurityManager
 from backend.repositories.base import BranchRepository
@@ -78,51 +79,54 @@ def obtener_contexto_inicial(
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    Devuelve la organización detectada por subdominio y sus sucursales activas.
+    Devuelve únicamente los datos públicos mínimos de branding del tenant detectado por
+    subdominio (sin exponer correos de propietarios, cuotas ni el directorio de otras estéticas).
     """
     orgs_res = (
         db.table("organizaciones")
-        .select(
-            "id, nombre, plan, estado, max_sucursales, max_usuarios, max_clientes, email_propietario, created_at"
-        )
+        .select("id, nombre, estado, email_propietario")
         .eq("estado", "Activa")
         .order("nombre")
         .execute()
     )
     organizaciones = orgs_res.data or []
+    tenant_raw = _resolver_org_por_subdominio(organizaciones, tenant or subdominio, host)
+    if not tenant_raw:
+        return {
+            "tenant_detectado": None,
+            "organizaciones": [],
+            "sucursales": [],
+        }
 
     sucs_res = (
         db.table("sucursales")
-        .select("*")
+        .select("id, organizacion_id, nombre, activa")
+        .eq("organizacion_id", tenant_raw["id"])
         .eq("activa", True)
         .order("nombre")
         .execute()
     )
-    sucursales = sucs_res.data or []
-
-    sucs_por_org: Dict[str, list] = {}
-    for suc in sucursales:
-        oid = suc.get("organizacion_id")
-        if oid:
-            sucs_por_org.setdefault(oid, []).append(suc)
-
-    organizaciones_con_sucursales = [
+    sucursales_publicas = [
         {
-            **org,
-            "subdominio": _slugify(org.get("nombre", "")),
-            "sucursales": sucs_por_org.get(org["id"], []),
+            "id": s.get("id"),
+            "organizacion_id": s.get("organizacion_id"),
+            "nombre": s.get("nombre"),
+            "activa": bool(s.get("activa", True)),
         }
-        for org in organizaciones
+        for s in (sucs_res.data or [])
     ]
 
-    tenant_detectado = _resolver_org_por_subdominio(
-        organizaciones_con_sucursales, tenant or subdominio, host
-    )
+    tenant_publico = {
+        "id": tenant_raw["id"],
+        "nombre": tenant_raw.get("nombre") or "furgo.mx",
+        "subdominio": _slugify(tenant_raw.get("nombre", "")),
+        "sucursales": sucursales_publicas,
+    }
 
     return {
-        "tenant_detectado": tenant_detectado,
-        "organizaciones": organizaciones_con_sucursales,
-        "sucursales": sucursales,
+        "tenant_detectado": tenant_publico,
+        "organizaciones": [tenant_publico],
+        "sucursales": sucursales_publicas,
     }
 
 
@@ -295,20 +299,37 @@ def _construir_sesion_completa(
     }
 
 
+def _rehash_org_password_si_aplica(db: Client, org_id: str, plain_password: str, needs_rehash: bool) -> None:
+    if not needs_rehash:
+        return
+    try:
+        nuevo_hash = SecurityManager.hash_password(plain_password)
+        db.table("organizaciones").update({"password_hash": nuevo_hash}).eq("id", org_id).execute()
+    except Exception:
+        pass
+
+
 @router.post("/saas/login")
 def login_saas_corporativo(
     payload: SaasLoginRequest,
+    request: Request,
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    Autenticación corporativa SaaS (furgo.mx):
-    - Busca la organización por `email_propietario == email.strip().lower()`.
-    - Valida `password_hash` con `SecurityManager.hash_password(password)` (HTTP 401 si falla).
-    - Valida que `estado_suscripcion` (o `estado`) no sea `'suspendida'` (HTTP 403 si está suspendida).
-    - Consulta las sucursales activas (`activa == True`) y devuelve el JWT HS256 junto con la organización y sucursales.
+    Autenticación corporativa SaaS (furgo.mx) endurecida (OWASP A07 / NIST SP 800-63B):
+    - Rate limiting anti-fuerza bruta por IP y correo.
+    - Verificación en tiempo constante PBKDF2-HMAC-SHA256 con actualización transparente de SHA-256 heredado.
+    - Emisión de JWT HS256 junto con organización y sucursales activas.
     """
+    client_ip = get_client_ip(request)
     email_normalizado = (payload.email or "").strip().lower()
+    rl_key = f"{client_ip}:{email_normalizado or 'anon'}"
+    auth_rate_limiter.check_or_raise("saas_login", rl_key, max_attempts=5, window_seconds=60)
+    auth_rate_limiter.check_or_raise("saas_login_ip", client_ip, max_attempts=25, window_seconds=60)
+
     if not email_normalizado or not payload.password:
+        auth_rate_limiter.record("saas_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("saas_login_ip", client_ip, window_seconds=60)
         raise HTTPException(
             status_code=401,
             detail="Credenciales corporativas inválidas.",
@@ -322,22 +343,29 @@ def login_saas_corporativo(
         .execute()
     )
     if not org_res.data:
+        auth_rate_limiter.record("saas_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("saas_login_ip", client_ip, window_seconds=60)
         raise HTTPException(
             status_code=401,
             detail="Credenciales corporativas inválidas.",
         )
 
     org = org_res.data[0]
-    password_hash_esperado = SecurityManager.hash_password(payload.password)
     password_hash_almacenado = str(org.get("password_hash") or "").strip()
+    es_valido, needs_rehash = SecurityManager.verify_password(
+        payload.password, password_hash_almacenado
+    )
 
-    if not password_hash_almacenado or not hmac.compare_digest(
-        password_hash_almacenado, password_hash_esperado
-    ):
+    if not es_valido:
+        auth_rate_limiter.record("saas_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("saas_login_ip", client_ip, window_seconds=60)
         raise HTTPException(
             status_code=401,
             detail="Credenciales corporativas inválidas.",
         )
+
+    auth_rate_limiter.reset("saas_login", rl_key)
+    _rehash_org_password_si_aplica(db, str(org["id"]), payload.password, needs_rehash)
 
     estado_org = str(
         org.get("estado_suscripcion") or org.get("estado") or "Activa"
@@ -380,11 +408,17 @@ def login_saas_corporativo(
 @router.post("/auth/login-pin")
 def login_con_pin(
     payload: PinLoginRequest,
+    request: Request,
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
-    Compatibilidad con login por PIN / usuario_id.
+    Compatibilidad con login por PIN / usuario_id (con rate limiting anti-fuerza bruta).
     """
+    client_ip = get_client_ip(request)
+    rl_key = f"{client_ip}:{payload.organizacion_id}:{payload.usuario_id}"
+    auth_rate_limiter.check_or_raise("pin_login", rl_key, max_attempts=5, window_seconds=60)
+    auth_rate_limiter.check_or_raise("pin_login_ip", client_ip, max_attempts=25, window_seconds=60)
+
     org_res = (
         db.table("organizaciones")
         .select("*")
@@ -393,7 +427,8 @@ def login_con_pin(
         .execute()
     )
     if not org_res.data:
-        raise HTTPException(status_code=404, detail="Organización no encontrada.")
+        auth_rate_limiter.record("pin_login", rl_key, window_seconds=60)
+        raise HTTPException(status_code=401, detail="Credenciales de turno inválidas.")
     org = org_res.data[0]
 
     usuarios_repo = BranchRepository(
@@ -424,13 +459,20 @@ def login_con_pin(
                 break
 
     if not usuario or not usuario.get("activo", True):
+        auth_rate_limiter.record("pin_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("pin_login_ip", client_ip, window_seconds=60)
         raise HTTPException(
-            status_code=404,
-            detail="Usuario no encontrado o inactivo.",
+            status_code=401,
+            detail="Credenciales de turno inválidas.",
         )
 
     usuario = SecurityManager.normalizar_usuario_crm(usuario, ocultar_pin=False)
-    if str(usuario.get("pin", "")).strip() != str(payload.pin).strip():
+    pin_guardado = str(usuario.get("pin", "")).strip()
+    pin_in = str(payload.pin or "").strip()
+    hash_ok, _ = SecurityManager.verify_password(pin_in, pin_guardado)
+    if not (hash_ok or hmac.compare_digest(pin_guardado, pin_in)):
+        auth_rate_limiter.record("pin_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("pin_login_ip", client_ip, window_seconds=60)
         SecurityManager.registrar_auditoria(
             db=db,
             org_id=payload.organizacion_id,
@@ -440,8 +482,9 @@ def login_con_pin(
             accion="LOGIN_FALLIDO",
             detalle="Intento de acceso con contraseña/PIN incorrecto",
         )
-        raise HTTPException(status_code=401, detail="Contraseña o PIN incorrecto.")
+        raise HTTPException(status_code=401, detail="Credenciales de turno inválidas.")
 
+    auth_rate_limiter.reset("pin_login", rl_key)
     return _construir_sesion_completa(db, org, usuario, payload.sucursal_id)
 
 
@@ -457,16 +500,16 @@ def login_con_pin(
 @router.post("/auth/login")
 @router.post("/login")
 def login_unificado_tenant(
+    request: Request,
     payload: Dict[str, Any] = Body(...),
     host: Optional[str] = Header(default=None),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Login Unificado por Subdominio (Usuario + Contraseña):
-    - Identifica el tenant por subdominio (o busca el usuario en las organizaciones).
-    - Autentica colaboradores de `usuarios_crm` (Dueño, Administrador, Cajero, Recepcionista, Estilista)
-      o bien el correo corporativo `email_propietario` de `organizaciones`.
-    - En función del usuario autenticado devuelve su rol para activar la vista correspondiente.
+    - Protegido contra fuerza bruta (rate limiting por IP + identificador).
+    - Autentica colaboradores de `usuarios_crm` o bien el correo corporativo `email_propietario`
+      usando PBKDF2-HMAC-SHA256 con actualización transparente de hashes heredados.
     """
     if payload.get("usuario_id") and payload.get("pin") and payload.get("sucursal_id"):
         req = PinLoginRequest(
@@ -475,7 +518,7 @@ def login_unificado_tenant(
             usuario_id=payload["usuario_id"],
             pin=str(payload["pin"]),
         )
-        return login_con_pin(req, db)
+        return login_con_pin(req, request=request, db=db)
 
     identificador = (
         payload.get("usuario")
@@ -499,6 +542,12 @@ def login_unificado_tenant(
             status_code=400, detail="Ingresa tu usuario y contraseña."
         )
 
+    client_ip = get_client_ip(request)
+    ident_lower = identificador.lower()
+    rl_key = f"{client_ip}:{ident_lower}"
+    auth_rate_limiter.check_or_raise("tenant_login", rl_key, max_attempts=5, window_seconds=60)
+    auth_rate_limiter.check_or_raise("tenant_login_ip", client_ip, max_attempts=25, window_seconds=60)
+
     subdominio = payload.get("subdominio") or payload.get("tenant")
     org_id_filtro = payload.get("organizacion_id")
 
@@ -517,7 +566,7 @@ def login_unificado_tenant(
         if len(partes) >= 2 and partes[0] not in ("www", "localhost", "127", "app", "api"):
             org_subdominio = _resolver_org_por_subdominio(todas_orgs, partes[0], host)
 
-    secreto_sha256 = hashlib.sha256(secreto.encode("utf-8")).hexdigest()
+    secreto_sha256 = SecurityManager.hash_legacy_sha256(secreto)
 
     # 1. Intentar autenticar como colaborador en `usuarios_crm` (Nombre/Usuario + Contraseña/PIN)
     query_usr = db.table("usuarios_crm").select("*")
@@ -528,7 +577,6 @@ def login_unificado_tenant(
         SecurityManager.normalizar_usuario_crm(u, ocultar_pin=False)
         for u in (query_usr.execute().data or [])
     ]
-    ident_lower = identificador.lower()
 
     # Primero buscar coincidencia exacta de nombre/usuario, luego coincidencia parcial
     candidatos_usr = [
@@ -544,7 +592,8 @@ def login_unificado_tenant(
     if candidatos_usr:
         for u in candidatos_usr:
             pin_guardado = str(u.get("pin") or "").strip()
-            if pin_guardado in (secreto, secreto_sha256):
+            hash_ok, _ = SecurityManager.verify_password(secreto, pin_guardado)
+            if hash_ok or hmac.compare_digest(pin_guardado, secreto):
                 if not u.get("activo", True):
                     raise HTTPException(
                         status_code=403,
@@ -552,12 +601,15 @@ def login_unificado_tenant(
                     )
                 org_u = orgs_por_id.get(u["organizacion_id"])
                 if not org_u:
-                    raise HTTPException(status_code=404, detail="Organización no encontrada.")
+                    raise HTTPException(status_code=401, detail="Credenciales inválidas.")
+                auth_rate_limiter.reset("tenant_login", rl_key)
                 return _construir_sesion_completa(
                     db, org_u, u, payload.get("sucursal_id") or u.get("sucursal_id")
                 )
 
         # Si el usuario existe pero la contraseña no coincidió:
+        auth_rate_limiter.record("tenant_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("tenant_login_ip", client_ip, window_seconds=60)
         u_fallido = candidatos_usr[0]
         org_fallida = orgs_por_id.get(u_fallido["organizacion_id"])
         if org_fallida:
@@ -572,11 +624,12 @@ def login_unificado_tenant(
             )
         raise HTTPException(
             status_code=401,
-            detail="Contraseña incorrecta para este usuario.",
+            detail="Credenciales inválidas. Verifica tu usuario/correo y contraseña.",
         )
 
     # 2. Intentar autenticar por correo corporativo del Dueño (`organizaciones.email_propietario`)
     orgs_candidatas = [org_subdominio] if org_subdominio else todas_orgs
+    permitir_legacy_demo = not SecurityManager.is_production()
     for org in orgs_candidatas:
         if not org:
             continue
@@ -584,17 +637,26 @@ def login_unificado_tenant(
         nombre_org = str(org.get("nombre") or "").strip().lower()
         if ident_lower and ident_lower in (email_prop, nombre_org):
             stored_hash = str(org.get("password_hash") or "").strip()
-            es_valido = (
-                stored_hash in (secreto, secreto_sha256)
-                or (
-                    stored_hash in _LEGACY_SQL_HASHES
-                    and secreto_sha256 in _LEGACY_SQL_HASHES
+            es_valido, needs_rehash = SecurityManager.verify_password(secreto, stored_hash)
+            if not es_valido and permitir_legacy_demo:
+                es_valido = (
+                    hmac.compare_digest(stored_hash, secreto)
+                    or (
+                        stored_hash in _LEGACY_SQL_HASHES
+                        and secreto_sha256 in _LEGACY_SQL_HASHES
+                    )
                 )
-            )
+                needs_rehash = es_valido
             if not es_valido:
+                auth_rate_limiter.record("tenant_login", rl_key, window_seconds=60)
+                auth_rate_limiter.record("tenant_login_ip", client_ip, window_seconds=60)
                 raise HTTPException(
-                    status_code=401, detail="Contraseña incorrecta."
+                    status_code=401,
+                    detail="Credenciales inválidas. Verifica tu usuario/correo y contraseña.",
                 )
+
+            auth_rate_limiter.reset("tenant_login", rl_key)
+            _rehash_org_password_si_aplica(db, str(org["id"]), secreto, needs_rehash)
 
             # Buscar el perfil de Dueño en usuarios_crm de esta organización
             usrs_org = (
@@ -624,9 +686,11 @@ def login_unificado_tenant(
                 db, org, usuario_dueno, payload.get("sucursal_id")
             )
 
+    auth_rate_limiter.record("tenant_login", rl_key, window_seconds=60)
+    auth_rate_limiter.record("tenant_login_ip", client_ip, window_seconds=60)
     raise HTTPException(
-        status_code=404,
-        detail="Usuario no encontrado. Verifica tu nombre de usuario o correo.",
+        status_code=401,
+        detail="Credenciales inválidas. Verifica tu usuario/correo y contraseña.",
     )
 
 

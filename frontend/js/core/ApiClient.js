@@ -20,6 +20,7 @@ export class ApiClient {
     this.baseUrl = (window.API_BASE_URL || defaultBaseUrl).replace(/\/+$/, '');
     this.sessionManager = sessionManager;
     this.onQuotaExceeded = null;
+    this.superAdminTokenProvider = null;
   }
 
   setSessionManager(sessionManager) {
@@ -28,6 +29,10 @@ export class ApiClient {
 
   setOnQuotaExceeded(handler) {
     this.onQuotaExceeded = typeof handler === 'function' ? handler : null;
+  }
+
+  setSuperAdminTokenProvider(provider) {
+    this.superAdminTokenProvider = typeof provider === 'function' ? provider : null;
   }
 
   getContext() {
@@ -86,6 +91,12 @@ export class ApiClient {
     const saasToken = this.getAuthToken();
     if (saasToken && !headers.Authorization && !headers.authorization) {
       headers['Authorization'] = `Bearer ${saasToken}`;
+    }
+    if (this.superAdminTokenProvider) {
+      const saToken = this.superAdminTokenProvider();
+      if (saToken && !headers['X-Superadmin-Token']) {
+        headers['X-Superadmin-Token'] = saToken;
+      }
     }
     if (ctx.organizacion_id) {
       headers['X-Organizacion-Id'] = ctx.organizacion_id;
