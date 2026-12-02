@@ -203,7 +203,8 @@ def test_saas_planes_desde_supabase_y_edicion_dinamica_en_superadmin() -> None:
         assert r_unauth.status_code == 401
 
         # 3. Edición de plan tras estudio de costos (cambia precio y quita bandera provisional)
-        headers = {"X-Superadmin-Token": "sa-test-token"}
+        sa_token, _ = SecurityManager.generar_jwt_superadmin("elgranjuy@gmail.com")
+        headers = {"X-Superadmin-Token": sa_token}
         r_upd = client.patch(
             "/api/superadmin/catalogo-planes/basico",
             headers=headers,
@@ -262,9 +263,10 @@ def test_suscripcion_y_asignacion_addons_organizacion() -> None:
         assert r_no_jwt.status_code == 401
 
         # Asignar paquete WhatsApp 200 (x2 = 400 mensajes/mes) desde Super Admin
+        sa_token, _ = SecurityManager.generar_jwt_superadmin("elgranjuy@gmail.com")
         r_assign = client.post(
             "/api/superadmin/organizaciones/org-1/addons",
-            headers={"X-Superadmin-Token": "sa-test-token"},
+            headers={"X-Superadmin-Token": sa_token},
             json={"addon_codigo": "whatsapp_pack_200", "cantidad_contratada": 2, "estado": "activo"},
         )
         assert r_assign.status_code == 200

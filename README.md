@@ -10,4 +10,4 @@ Plataforma CRM SaaS multi-sucursal para la gestión integral de peluquerías can
 
 ## Versión Actual
 
-- `v0.5.4` - Plataforma multi-tenant furgo.mx con sitio web comercial Blue Heeler, espacios reservados para diseños propios, pantalla `/registro` integrada y páginas legales `/privacidad` + `/terminos` (Tarea 3.1B), catálogo dinámico de planes y add-ons (Tarea 3.1), Google AdSense exclusivo en Freemium (Tarea 2.4), RBAC en backend (Tarea 2.2) y cuotas por plan (Tarea 2.3). Consulta [CHANGELOG.md](./CHANGELOG.md) para el historial completo de versiones.
+- `v0.5.5` - Plataforma multi-tenant furgo.mx endurecida bajo OWASP Top 10, NIST SP 800-63B e ISO 27001 (JWT criptográfico Super Admin, PBKDF2-HMAC-SHA256 600k iteraciones, rate limiting anti-fuerza bruta, CORS/headers OWASP, anti-XSS y migración RLS), sitio web comercial Blue Heeler con `/registro` y legales (Tarea 3.1B), catálogo dinámico de planes/add-ons (Tarea 3.1), Google AdSense Freemium (Tarea 2.4), RBAC (Tarea 2.2) y cuotas (Tarea 2.3). Consulta [CHANGELOG.md](./CHANGELOG.md) para el historial completo de versiones.

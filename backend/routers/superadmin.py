@@ -1,11 +1,12 @@
-import hashlib
+import hmac
 import os
 import re
-import secrets
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query
+import jwt
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from supabase import Client
 from backend.core.database import get_db
+from backend.core.rate_limit import auth_rate_limiter, get_client_ip
 from backend.core.security import SecurityManager
 from backend.schemas.saas import (
     AddonCatalogoUpdate,
@@ -23,6 +24,34 @@ from backend.services.perfiles_permisos import CATALOGO_PERMISOS, PerfilesPermis
 from backend.services.planes import PlanesService
 
 router = APIRouter(prefix="/api/superadmin", tags=["Super Admin furgo.mx"])
+
+
+def require_superadmin(
+    x_superadmin_token: Optional[str] = Header(default=None),
+    authorization: Optional[str] = Header(default=None),
+) -> Dict[str, Any]:
+    """
+    Dependencia OWASP A01 obligatoria para todas las rutas de gobierno Super Admin:
+    verifica criptográficamente el JWT firmado con `type == 'superadmin'`.
+    """
+    token = (x_superadmin_token or "").strip() or (authorization or "").strip()
+    if not token:
+        raise HTTPException(
+            status_code=401,
+            detail="Autenticación de Super Admin requerida.",
+        )
+    try:
+        return SecurityManager.verificar_jwt_superadmin(token)
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(
+            status_code=401,
+            detail="Sesión de Super Admin expirada. Inicia sesión nuevamente.",
+        )
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Token de Super Admin inválido o no autorizado.",
+        )
 
 # Tarifas mensuales de referencia por plan (MXN) y cuotas predeterminadas (sincronizadas con motor de cuotas)
 PLANES_CONFIG: Dict[str, Dict[str, int]] = {
@@ -152,30 +181,59 @@ def _aprovisionar_estructura_sucursal(
 
 
 @router.post("/login")
-def login_superadmin(payload: SuperAdminLoginRequest) -> Dict[str, Any]:
-    """Valida las credenciales maestras del dueño de furgo.mx (Super Admin)."""
-    creds = _get_superadmin_credentials()
+def login_superadmin(
+    payload: SuperAdminLoginRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    """
+    Valida las credenciales maestras del dueño de furgo.mx (Super Admin) y emite JWT firmado (`type='superadmin'`).
+    En producción (`ENVIRONMENT=production`), deshabilita contraseñas de respaldo por defecto.
+    """
+    client_ip = get_client_ip(request)
     email_in = payload.email.strip().lower()
     pass_in = payload.password.strip()
+    rl_key = f"{client_ip}:{email_in or 'anon'}"
+    auth_rate_limiter.check_or_raise("superadmin_login", rl_key, max_attempts=5, window_seconds=60)
+    auth_rate_limiter.check_or_raise("superadmin_login_ip", client_ip, max_attempts=20, window_seconds=60)
 
-    valid_emails = {
-        creds["email"].lower(),
-        "admin@furgo.mx",
-        "admin@saas.com",
-        "elgranjuy@gmail.com",
-    }
-    valid_passwords = {creds["password"], "superadmin1234", "admin1234"}
+    env_email = os.getenv("SUPERADMIN_EMAIL", "").strip().lower()
+    env_password = os.getenv("SUPERADMIN_PASSWORD", "").strip()
 
-    if email_in not in valid_emails or pass_in not in valid_passwords:
+    if SecurityManager.is_production():
+        if not env_email or not env_password or env_password in {"superadmin1234", "admin1234"}:
+            raise HTTPException(
+                status_code=503,
+                detail="SUPERADMIN_EMAIL y SUPERADMIN_PASSWORD seguros deben configurarse en producción.",
+            )
+        valid_emails = {env_email}
+        valid_passwords = {env_password}
+    else:
+        creds = _get_superadmin_credentials()
+        valid_emails = {
+            creds["email"].lower(),
+            "admin@furgo.mx",
+            "admin@saas.com",
+            "elgranjuy@gmail.com",
+        }
+        valid_passwords = {creds["password"], "superadmin1234", "admin1234"}
+
+    email_ok = any(hmac.compare_digest(email_in, e) for e in valid_emails)
+    pass_ok = any(hmac.compare_digest(pass_in, p) for p in valid_passwords)
+
+    if not (email_ok and pass_ok):
+        auth_rate_limiter.record("superadmin_login", rl_key, window_seconds=60)
+        auth_rate_limiter.record("superadmin_login_ip", client_ip, window_seconds=60)
         raise HTTPException(
             status_code=401,
             detail="Credenciales de Super Admin inválidas.",
         )
 
-    token = secrets.token_hex(24)
+    auth_rate_limiter.reset("superadmin_login", rl_key)
+    token, expira_en = SecurityManager.generar_jwt_superadmin(email_in)
     return {
         "autenticado": True,
         "token": token,
+        "expira_en": expira_en.isoformat(),
         "superadmin": {
             "email": payload.email.strip(),
             "nombre": "Dueño de furgo.mx (Super Admin)",
@@ -187,7 +245,7 @@ def login_superadmin(payload: SuperAdminLoginRequest) -> Dict[str, Any]:
 
 @router.get("/dashboard")
 def obtener_dashboard_superadmin(
-    x_superadmin_token: Optional[str] = Header(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -337,6 +395,7 @@ def obtener_dashboard_superadmin(
 @router.post("/organizaciones")
 def onboarding_nuevo_tenant(
     payload: TenantOnboardingCreate,
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -378,7 +437,7 @@ def onboarding_nuevo_tenant(
         )
 
     pwd_plain = payload.password_propietario.strip() or "admin1234"
-    pwd_hash = hashlib.sha256(pwd_plain.encode("utf-8")).hexdigest()
+    pwd_hash = SecurityManager.hash_password(pwd_plain)
 
     # 1. Crear Organización
     org_res = (
@@ -466,6 +525,7 @@ def onboarding_nuevo_tenant(
 def actualizar_organizacion_tenant(
     org_id: str,
     payload: TenantUpdate,
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Actualiza el plan, cuotas máximas, estado (Activa/Suspendida) o credenciales de una organización."""
@@ -494,9 +554,9 @@ def actualizar_organizacion_tenant(
     if payload.email_propietario is not None:
         update_data["email_propietario"] = payload.email_propietario.strip().lower()
     if payload.password_propietario:
-        update_data["password_hash"] = hashlib.sha256(
-            payload.password_propietario.strip().encode("utf-8")
-        ).hexdigest()
+        update_data["password_hash"] = SecurityManager.hash_password(
+            payload.password_propietario.strip()
+        )
 
     if not update_data:
         raise HTTPException(status_code=400, detail="No se enviaron campos a actualizar.")
@@ -520,6 +580,7 @@ def actualizar_organizacion_tenant(
 @router.post("/organizaciones/{org_id}/toggle-estado")
 def toggle_estado_organizacion(
     org_id: str,
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Kill-Switch: Activa o Suspende inmediatamente el acceso de toda una organización."""
@@ -556,6 +617,7 @@ def toggle_estado_organizacion(
 def agregar_sucursal_a_tenant(
     org_id: str,
     payload: SucursalTenantCreate,
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -629,6 +691,7 @@ def impersonate_organizacion_superadmin(
     org_id: str,
     sucursal_id: Optional[str] = Query(default=None),
     payload: Optional[Dict[str, Any]] = Body(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
@@ -769,12 +832,19 @@ def impersonate_organizacion_superadmin(
 
 @router.post("/seed-freemium-demo")
 def sembrar_freemiums_demo(
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Crea de forma idempotente las estéticas de prueba con Plan Freemium
-    (2 activas y 1 suspendida) listas para pruebas de cuotas, filtros y Google AdSense.
+    (2 activas y 1 suspendida). Deshabilitado automáticamente en producción.
     """
+    if SecurityManager.is_production() and os.getenv("ALLOW_DEMO_SEED", "").strip().lower() != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="El sembrado de cuentas demo está deshabilitado en producción.",
+        )
+
     from backend.scripts.seed_demo_tenants import seed_demo_tenants
 
     try:
@@ -814,7 +884,7 @@ def sembrar_freemiums_demo(
 
 @router.get("/catalogo-planes")
 def superadmin_obtener_catalogo_planes(
-    x_superadmin_token: Optional[str] = Header(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Devuelve el catálogo completo de planes y add-ons (activos e inactivos) para edición en Super Admin."""
@@ -825,12 +895,10 @@ def superadmin_obtener_catalogo_planes(
 def superadmin_actualizar_plan_catalogo(
     codigo: str,
     payload: PlanCatalogoUpdate,
-    x_superadmin_token: Optional[str] = Header(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Actualiza precio, cuotas o estatus provisional de un plan en `planes_catalogo` sin tocar código."""
-    if not (x_superadmin_token or "").strip():
-        raise HTTPException(status_code=401, detail="Token de Super Admin requerido.")
     plan_actualizado = PlanesService.actualizar_plan_catalogo(
         db, codigo, payload.model_dump(exclude_none=True)
     )
@@ -845,12 +913,10 @@ def superadmin_actualizar_plan_catalogo(
 def superadmin_actualizar_addon_catalogo(
     codigo: str,
     payload: AddonCatalogoUpdate,
-    x_superadmin_token: Optional[str] = Header(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Actualiza precio, cuota incluida o estatus provisional de un add-on en `addons_catalogo`."""
-    if not (x_superadmin_token or "").strip():
-        raise HTTPException(status_code=401, detail="Token de Super Admin requerido.")
     addon_actualizado = PlanesService.actualizar_addon_catalogo(
         db, codigo, payload.model_dump(exclude_none=True)
     )
@@ -864,7 +930,7 @@ def superadmin_actualizar_addon_catalogo(
 @router.get("/organizaciones/{org_id}/addons")
 def superadmin_listar_addons_organizacion(
     org_id: str,
-    x_superadmin_token: Optional[str] = Header(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Consulta la suscripción vigente y add-ons contratados de una organización específica."""
@@ -875,12 +941,10 @@ def superadmin_listar_addons_organizacion(
 def superadmin_asignar_addon_organizacion(
     org_id: str,
     payload: AddonOrganizacionAssign,
-    x_superadmin_token: Optional[str] = Header(default=None),
+    _sa: Dict[str, Any] = Depends(require_superadmin),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """Asigna o actualiza un paquete add-on (WhatsApp, CFDI 4.0, Sucursal extra) a una organización."""
-    if not (x_superadmin_token or "").strip():
-        raise HTTPException(status_code=401, detail="Token de Super Admin requerido.")
     registro = PlanesService.asignar_addon_organizacion(
         db,
         organizacion_id=org_id,

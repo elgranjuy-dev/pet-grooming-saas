@@ -412,9 +412,11 @@ def test_superadmin_seed_freemium_demo_idempotente() -> None:
         db.tables.setdefault(extra, [])
 
     app.dependency_overrides[get_db] = lambda: db
+    sa_token, _ = SecurityManager.generar_jwt_superadmin("elgranjuy@gmail.com")
+    sa_headers = {"X-Superadmin-Token": sa_token}
     try:
         with TestClient(app) as client:
-            r1 = client.post("/api/superadmin/seed-freemium-demo")
+            r1 = client.post("/api/superadmin/seed-freemium-demo", headers=sa_headers)
             assert r1.status_code == 200
             b1 = r1.json()
             assert b1["ok"] is True
@@ -424,7 +426,7 @@ def test_superadmin_seed_freemium_demo_idempotente() -> None:
             assert sum(1 for c in b1["creadas"] if c["estado"] == "Suspendida") == 1
 
             # Segunda llamada debe ser idempotente (0 nuevas, 3 omitidas)
-            r2 = client.post("/api/superadmin/seed-freemium-demo")
+            r2 = client.post("/api/superadmin/seed-freemium-demo", headers=sa_headers)
             assert r2.status_code == 200
             b2 = r2.json()
             assert b2["ok"] is True

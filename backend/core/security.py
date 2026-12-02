@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
@@ -14,7 +15,12 @@ load_dotenv(dotenv_path=_ENV_PATH)
 
 
 class SecurityManager:
-    """Utilidades de seguridad, hashing SHA-256, JWT HS256, hashes de lealtad, normalización de roles y auditoría."""
+    """
+    Utilidades de seguridad OWASP / NIST SP 800-63B:
+    - Hashing PBKDF2-HMAC-SHA256 con salt aleatorio (600,000 iteraciones) y actualización transparente de hashes SHA-256 heredados.
+    - JWT HS256 con separación estricta de tipos (`org`, `session`, `impersonate`, `superadmin`).
+    - Hashes de lealtad, normalización de roles y auditoría inmutable.
+    """
 
     RECEPCIONISTA_PREFIX = "REC::"
     CUSTOM_ROL_PREFIX = "ROL::"
@@ -23,6 +29,15 @@ class SecurityManager:
     JWT_ALGORITHM = "HS256"
     JWT_EXPIRATION_HOURS = 24
     JWT_IMPERSONATE_EXPIRATION_MINUTES = 30
+    JWT_SUPERADMIN_EXPIRATION_HOURS = 8
+    PBKDF2_PREFIX = "pbkdf2_sha256"
+    PBKDF2_ITERATIONS = 600_000
+
+    @staticmethod
+    def is_production() -> bool:
+        """Indica si el entorno está configurado como producción (endurece políticas de fallback)."""
+        env = (os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "development").strip().lower()
+        return env in {"prod", "production"}
 
     @staticmethod
     def _get_jwt_secret() -> str:
@@ -38,9 +53,100 @@ class SecurityManager:
         return secret
 
     @staticmethod
-    def hash_password(password: str) -> str:
-        """Genera el hash SHA-256 hexadecimal de una contraseña."""
-        return hashlib.sha256((password or "").encode("utf-8")).hexdigest()
+    def hash_legacy_sha256(value: str) -> str:
+        """Genera SHA-256 hexadecimal únicamente para verificar credenciales heredadas previas a v0.5.5."""
+        return hashlib.sha256((value or "").encode("utf-8")).hexdigest()
+
+    @staticmethod
+    def hash_password(password: str, iterations: Optional[int] = None) -> str:
+        """
+        Genera un hash seguro PBKDF2-HMAC-SHA256 con salt aleatorio de 16 bytes
+        conforme a OWASP Password Storage Cheat Sheet y NIST SP 800-63B.
+        Formato: pbkdf2_sha256$<iteraciones>$<salt_hex>$<hash_hex>
+        """
+        iters = int(iterations or SecurityManager.PBKDF2_ITERATIONS)
+        salt = secrets.token_hex(16)
+        dk = hashlib.pbkdf2_hmac(
+            "sha256",
+            (password or "").encode("utf-8"),
+            bytes.fromhex(salt),
+            iters,
+        ).hex()
+        return f"{SecurityManager.PBKDF2_PREFIX}${iters}${salt}${dk}"
+
+    @staticmethod
+    def verify_password(plain_password: str, stored_hash: str) -> Tuple[bool, bool]:
+        """
+        Verifica una contraseña contra `stored_hash` usando comparación en tiempo constante.
+        Retorna `(es_valido, requiere_rehash)`:
+        - Soporta `pbkdf2_sha256$<iters>$<salt>$<dk>` (estándar NIST/OWASP).
+        - Soporta hashes SHA-256 heredados de 64 caracteres hex (marcando `requiere_rehash=True`
+          para migrar automáticamente a PBKDF2 en el próximo inicio de sesión exitoso).
+        """
+        almacenado = str(stored_hash or "").strip()
+        plano = str(plain_password or "")
+        if not almacenado or not plano:
+            return False, False
+
+        if almacenado.startswith(f"{SecurityManager.PBKDF2_PREFIX}$"):
+            partes = almacenado.split("$")
+            if len(partes) != 4:
+                return False, False
+            try:
+                iters = int(partes[1])
+                salt_bytes = bytes.fromhex(partes[2])
+                esperado_hex = partes[3]
+            except (ValueError, TypeError):
+                return False, False
+            if iters < 10_000:
+                return False, False
+            calculado = hashlib.pbkdf2_hmac(
+                "sha256", plano.encode("utf-8"), salt_bytes, iters
+            ).hex()
+            ok = hmac.compare_digest(calculado, esperado_hex)
+            needs_rehash = ok and iters < SecurityManager.PBKDF2_ITERATIONS
+            return ok, needs_rehash
+
+        # Compatibilidad transitoria con hashes SHA-256 heredados (64 hex)
+        if len(almacenado) == 64:
+            legacy_calc = SecurityManager.hash_legacy_sha256(plano)
+            if hmac.compare_digest(almacenado.lower(), legacy_calc):
+                return True, True
+
+        return False, False
+
+    @staticmethod
+    def generar_jwt_superadmin(
+        email: str,
+        expires_hours: Optional[int] = None,
+    ) -> Tuple[str, datetime]:
+        """Emite un JWT HS256 firmado exclusivo para la Consola Maestra Super Admin (`type='superadmin'`)."""
+        ahora = datetime.now(timezone.utc)
+        horas = int(expires_hours or SecurityManager.JWT_SUPERADMIN_EXPIRATION_HOURS)
+        expira_en = ahora + timedelta(hours=max(1, horas))
+        payload = {
+            "type": "superadmin",
+            "sub": str(email or "").strip().lower(),
+            "email": str(email or "").strip().lower(),
+            "rol": "SuperAdmin",
+            "iat": ahora,
+            "exp": expira_en,
+        }
+        token = jwt.encode(
+            payload,
+            SecurityManager._get_jwt_secret(),
+            algorithm=SecurityManager.JWT_ALGORITHM,
+        )
+        token_str = token if isinstance(token, str) else token.decode("utf-8")
+        return token_str, expira_en
+
+    @staticmethod
+    def verificar_jwt_superadmin(token: str) -> Dict[str, Any]:
+        """Verifica firma HS256, expiración y que el claim `type` sea estrictamente `'superadmin'`."""
+        payload = SecurityManager.verificar_jwt_organizacion(token)
+        if payload.get("type") != "superadmin" or payload.get("rol") != "SuperAdmin":
+            raise jwt.InvalidTokenError("Token no autorizado para Super Admin.")
+        return payload
 
     @staticmethod
     def generar_jwt_organizacion(org_id: str, plan_nombre: str) -> str:
@@ -148,7 +254,6 @@ class SecurityManager:
         if not pin_limpio or not org_id:
             return None
 
-        pin_sha256 = SecurityManager.hash_password(pin_limpio)
         try:
             res = (
                 db.table("usuarios_crm")
@@ -169,9 +274,8 @@ class SecurityManager:
             pin_guardado = str(norm.get("pin") or "").strip()
             if not pin_guardado:
                 continue
-            if hmac.compare_digest(pin_guardado, pin_limpio) or hmac.compare_digest(
-                pin_guardado, pin_sha256
-            ):
+            hash_ok, _ = SecurityManager.verify_password(pin_limpio, pin_guardado)
+            if hash_ok or hmac.compare_digest(pin_guardado, pin_limpio):
                 return {
                     "id": str(norm.get("id") or ""),
                     "nombre": str(norm.get("nombre") or "Supervisor"),

@@ -290,8 +290,10 @@ def test_cuota_sucursales_bloquea_en_operativo_y_superadmin_con_403(
     assert detail_op["plan_sugerido"] == "Pro"
 
     # También bloqueado con HTTP 403 estructurado en SuperAdmin
+    sa_token, _ = SecurityManager.generar_jwt_superadmin("elgranjuy@gmail.com")
     r_sa = client.post(
         "/api/superadmin/organizaciones/org-1/sucursales",
+        headers={"X-Superadmin-Token": sa_token},
         json={"nombre": "Sucursal Condesa", "direccion": "CDMX"},
     )
     assert r_sa.status_code == 403

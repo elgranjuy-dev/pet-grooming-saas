@@ -2,6 +2,21 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.5.5] - 2026-12-01 - Blindaje Integral de Ciberseguridad (OWASP Top 10 / NIST SP 800-63B / ISO 27001)
+
+### Added
+- `backend/core/rate_limit.py`: Limitador de tasa en ventana deslizante (*thread-safe*) contra ataques de fuerza bruta y *credential stuffing* (HTTP 429 con `Retry-After`) aplicado en `/api/saas/login`, `/api/auth/login-pin`, `/api/auth/login-tenant` y `/api/superadmin/login`.
+- `backend/scripts/migrations/002_rls_multitenant_iso27001.sql`: Migración SQL idempotente para habilitar **Row Level Security (RLS)** multi-tenant en Supabase en todas las tablas operativas y agregar la columna de consentimiento legal `acepto_terminos_en` en `organizaciones`.
+- `frontend/js/core/sanitize.js`: Utilidad central `escapeHtml()` anti-XSS (OWASP A03).
+- `backend/tests/test_security_hardening.py`: Suite automatizada de pruebas de ciberseguridad validando protección criptográfica Super Admin, cierre de fuga de directorio/PII, PBKDF2 con salt y upgrade transparente, rate limiting HTTP 429, modo producción, cabeceras OWASP/HSTS, CORS restringido y migración RLS.
+
+### Security
+- `backend/core/security.py`: Migración de hashing de contraseñas a **PBKDF2-HMAC-SHA256 (600,000 iteraciones + salt aleatorio de 16 bytes)** conforme a NIST SP 800-63B y OWASP, con verificación en tiempo constante y rehash automático de credenciales SHA-256 heredadas; emisión y verificación criptográfica de JWT exclusivo `type='superadmin'`.
+- `backend/routers/superadmin.py`, `frontend/js/core/ApiClient.js` y `frontend/js/SuperAdminApp.js`: Dependencia obligatoria `Depends(require_superadmin)` en 100% de las rutas de gobierno Super Admin, bloqueo de contraseñas por defecto y de `/seed-freemium-demo` en `ENVIRONMENT=production`, e inyección automática de `X-Superadmin-Token` con cierre seguro ante expiración 401.
+- `backend/routers/auth.py`: Eliminación de la fuga de directorio de organizaciones y correos `email_propietario` en `GET /api/contexto-inicial`, respuestas uniformes HTTP 401 anti-enumeración y deshabilitación de hashes legacy en producción.
+- `backend/main.py`: Reemplazo de CORS abierto `*` por lista blanca configurable (`CORS_ALLOWED_ORIGINS`) y middleware de cabeceras defensivas (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`).
+- `frontend/js/SuperAdminApp.js` y `frontend/js/views/ClientesView.js`: Sanitización de interpolaciones dinámicas en `innerHTML` contra XSS almacenado y reflejado.
+
 ## [v0.5.4] - 2026-12-01 - Sitio Web Comercial de furgo.mx, Espacios para Diseños, /registro y Legales (Tarea 3.1B)
 
 ### Added

@@ -13,6 +13,8 @@
  * 4. Dentro de cada caja de mascota incluye un botón "+ Agregar Cita" que abre el Pop-up
  *    de agendamiento directo para esa mascota.
  */
+import { escapeHtml } from '../core/sanitize.js?v=1.0.0';
+
 export class ClientesView {
   static RAZAS_SUGERIDAS = [
     'Mestiza',
@@ -1366,7 +1368,7 @@ export class ClientesView {
       });
 
       if (!items.length) {
-        cont.innerHTML = `<p class="text-[11px] text-rose-600 font-semibold">No se encontraron mascotas con "${q}".</p>`;
+        cont.innerHTML = `<p class="text-[11px] text-rose-600 font-semibold">No se encontraron mascotas con "${escapeHtml(q)}".</p>`;
         return;
       }
 
@@ -1374,14 +1376,14 @@ export class ClientesView {
         .map(
           (it) => `
           <button type="button"
-            data-pick-pet-id="${it.id}"
-            data-pick-pet-nombre="${it.nombre}"
-            data-pick-pet-raza="${it.raza}"
-            data-pick-cli-nombre="${it.cliente_nombre}"
+            data-pick-pet-id="${escapeHtml(it.id)}"
+            data-pick-pet-nombre="${escapeHtml(it.nombre)}"
+            data-pick-pet-raza="${escapeHtml(it.raza)}"
+            data-pick-cli-nombre="${escapeHtml(it.cliente_nombre)}"
             class="w-full text-left p-2 rounded-xl border border-slate-200 bg-white hover:border-blue-500 hover:bg-blue-50/50 flex items-center justify-between transition">
             <div>
-              <span class="font-extrabold text-slate-900 text-xs">${it.nombre}</span>
-              <span class="text-[11px] text-slate-500">(${it.raza}) · Dueño: ${it.cliente_nombre} (${it.cliente_telefono})</span>
+              <span class="font-extrabold text-slate-900 text-xs">${escapeHtml(it.nombre)}</span>
+              <span class="text-[11px] text-slate-500">(${escapeHtml(it.raza)}) · Dueño: ${escapeHtml(it.cliente_nombre)} (${escapeHtml(it.cliente_telefono)})</span>
             </div>
             <span class="px-2 py-0.5 rounded-lg bg-blue-600 text-white text-[10px] font-bold">Seleccionar</span>
           </button>
@@ -1412,7 +1414,7 @@ export class ClientesView {
         });
       });
     } catch (err) {
-      cont.innerHTML = `<p class="text-[11px] text-rose-600">Error: ${err.message}</p>`;
+      cont.innerHTML = `<p class="text-[11px] text-rose-600">Error: ${escapeHtml(err.message)}</p>`;
     }
   }
 

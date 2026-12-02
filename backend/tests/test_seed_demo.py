@@ -110,7 +110,11 @@ def test_seed_crea_10_empresas_multi_plan_idempotente_y_valida_cuotas():
         assert r_tenant_login.json()["motivo_bloqueo"] == "Falta de pago"
 
         guau = next(o for o in db.tables["organizaciones"] if o["nombre"] == "Guau & Espuma Boutique")
-        r_imp_susp = client.post(f"/api/superadmin/organizaciones/{guau['id']}/impersonate")
+        sa_token, _ = SecurityManager.generar_jwt_superadmin("elgranjuy@gmail.com")
+        r_imp_susp = client.post(
+            f"/api/superadmin/organizaciones/{guau['id']}/impersonate",
+            headers={"X-Superadmin-Token": sa_token},
+        )
         assert r_imp_susp.status_code == 200
         assert r_imp_susp.json()["cuenta_bloqueada"] is True
         assert r_imp_susp.json()["motivo_bloqueo"] == "Falta de pago"
@@ -137,9 +141,11 @@ def test_superadmin_impersonate_organizacion_y_sucursal():
         sucs_club = [s for s in db.tables["sucursales"] if s["organizacion_id"] == club["id"]]
         suc_polanco = next(s for s in sucs_club if "Polanco" in s["nombre"])
 
-        # Impersonate directo a una sucursal específica (Polanco) sin credenciales
+        # Impersonate directo a una sucursal específica (Polanco) con JWT firmado de Super Admin
+        sa_token, _ = SecurityManager.generar_jwt_superadmin("elgranjuy@gmail.com")
         res = client.post(
             f"/api/superadmin/organizaciones/{club['id']}/impersonate",
+            headers={"X-Superadmin-Token": sa_token},
             json={"sucursal_id": suc_polanco["id"]},
         )
         assert res.status_code == 200
