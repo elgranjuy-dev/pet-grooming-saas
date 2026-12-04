@@ -1,114 +1,94 @@
-# Manual Funcional y Operativo de la Plataforma — furgo.mx
+# Manual Funcional, Operativo y de Seguridad — furgo.mx
 
-**Versión de la plataforma:** `v0.5.0`  
-**Fecha de actualización:** 29 de noviembre de 2026  
-**Alcance:** Panel Operativo CRM Multi-Sucursal, Consola Maestra Super Admin, Motor de Cuotas y Planes, y Landing Comercial.
+**Versión de la plataforma:** `v0.5.5`
+**Fecha de actualización:** 1 de diciembre de 2026
+**Alcance:** Panel Operativo CRM Multi-Sucursal, Consola Maestra Super Admin, Motor de Cuotas y Catálogo Dinámico de Planes/Add-ons, Google AdSense Freemium, Sitio Web Comercial (`/landing`, `/registro`, `/privacidad`, `/terminos`) y Blindaje de Ciberseguridad (OWASP / NIST / ISO 27001 / PCI-DSS).
 
 ---
 
 ## 1. Visión General de furgo.mx
 
-**furgo.mx** es una plataforma CRM SaaS **multi-tenant** y **multi-sucursal** diseñada específicamente para la operación integral de peluquerías caninas y centros de estética de mascotas. Permite gestionar citas con cálculo automático de capacidad, expedientes clínicos y técnicos de mascotas con tarjetas de lealtad, control de caja e inventario con lector de códigos de barras, asistencia y permisos granulares de colaboradores, así como el gobierno comercial de toda la plataforma desde una Consola Super Admin.
+**furgo.mx** es una plataforma CRM SaaS **multi-tenant** y **multi-sucursal** diseñada específicamente para la operación integral de peluquerías caninas y centros de estética de mascotas en México y Latinoamérica. Permite gestionar citas con cálculo automático de capacidad, expedientes clínicos y técnicos de mascotas con tarjetas de lealtad QR, control de caja e inventario con lector de códigos de barras, asistencia, autorizaciones remotas de supervisor y permisos granulares RBAC, además de un sitio web comercial con registro *self-service* y una Consola Super Admin para el gobierno global del negocio.
 
 ### Componentes de la Plataforma
 
 | Componente | Ruta / Acceso | Público Objetivo | Propósito Principal |
 | :--- | :--- | :--- | :--- |
-| **Panel Operativo CRM** | `/` (`frontend/index.html`) | Dueños, Administradores, Recepcionistas, Cajeros y Estilistas | Operación diaria de la estética y sus sucursales: agenda, expedientes, inventario, caja, personal y cuotas. |
-| **Consola Super Admin** | `/superadmin.html` | Dueño del SaaS (Super Admin) | Monitoreo financiero (MRR/ARR), Onboarding 1-Click de nuevas estéticas, gestión de planes/cuotas, Kill-Switch y auditoría global. |
-| **Landing Page Comercial** | `/landing` (`landing/index.html`) | Prospectos (dueños de estéticas caninas) | Sitio comercial con Test Drive interactivo, calculadora ROI, comparativa de planes, acceso por subdominio y captación de demos. |
-| **API Backend (FastAPI)** | `/api/*` (`backend/main.py`) | Clientes web e integraciones | Lógica de negocio, autenticación JWT/PIN, motor de disponibilidad, motor de cuotas y persistencia en Supabase. |
+| **Panel Operativo CRM** | `/` (`frontend/index.html`) | Dueños, Administradores, Recepcionistas, Cajeros y Estilistas | Operación diaria de la estética y sus sucursales: agenda, expedientes, inventario, caja, personal, aprobaciones remotas, cuotas y anuncios Freemium. |
+| **Consola Super Admin** | `/superadmin.html` | Dueño del SaaS (Super Admin) | Monitoreo financiero (MRR/ARR), filtros por plan/estado, Onboarding 1-Click, edición en vivo del catálogo de planes y add-ons, Impersonate, Kill-Switch y auditoría global. |
+| **Sitio Web Comercial** | `/landing/` (`landing/index.html`) | Prospectos (dueños de estéticas caninas) | Sitio comercial Blue Heeler × Editorial con Test Drive interactivo, calculadora ROI, galería con 4 espacios reservados para diseños propios, planes y add-ons en vivo desde API. |
+| **Registro y Legales** | `/registro`, `/privacidad`, `/terminos` | Nuevas estéticas y cumplimiento LFPDPPP | Alta *self-service* integrada, Aviso de Privacidad Integral (LFPDPPP + cookies Google AdSense) y Términos y Condiciones SaaS México. |
+| **API Backend (FastAPI)** | `/api/*` (`backend/main.py`) | Clientes web e integraciones | Lógica de negocio, autenticación JWT HS256 / PBKDF2-HMAC-SHA256, rate limiting, RBAC en servidor, motor de disponibilidad, cuotas, catálogo dinámico y persistencia en Supabase. |
 
 ### Arquitectura Multi-Tenant y Multi-Sucursal
 
-Toda la información de cada estética suscriptora está aislada lógicamente mediante dos niveles de repositorio:
+Toda la información de cada estética suscriptora está aislada en tres capas de defensa:
 
-- **Nivel Organización (`organizacion_id`)**: datos compartidos entre todas las sucursales de una misma marca (padrón de clientes, expedientes de mascotas, códigos de lealtad `PET-...`, perfiles de permisos y catálogo de sucursales/cuotas). Así, un cliente puede atenderse en cualquier sucursal de la misma estética conservando su historial.
-- **Nivel Sucursal (`organizacion_id` + `sucursal_id`)**: datos operativos estrictamente aislados por ubicación física (agenda y citas, configuración de horarios y plantilla semanal, excepciones de calendario, catálogo de servicios, existencias de inventario, movimientos de caja, asistencias del personal y bitácora operativa).
+- **Nivel Organización (`organizacion_id`):** datos compartidos entre las sucursales de una misma marca (padrón de clientes, expedientes de mascotas, códigos de lealtad `PET-...`, perfiles RBAC, suscripciones, add-ons y cuotas).
+- **Nivel Sucursal (`organizacion_id` + `sucursal_id`):** datos operativos aislados por ubicación física (agenda y citas, horarios semanales, excepciones, servicios, inventario, caja, asistencias y bitácora operativa).
+- **Defensa en Profundidad en PostgreSQL (RLS):** migración SQL `backend/scripts/migrations/002_rls_multitenant_iso27001.sql` que habilita **Row Level Security (RLS)** en Supabase en todas las tablas operativas y agrega `acepto_terminos_en` en `organizaciones`.
 
 ---
 
-## 2. Acceso, Autenticación y Espacio de Trabajo
+## 2. Acceso, Autenticación Segura y Espacio de Trabajo
 
 ### 2.1 Identificación por Subdominio y Modos de Acceso
 
-Al ingresar a la pantalla de inicio de sesión, **furgo.mx** detecta automáticamente la organización correspondiente a partir del subdominio (por ejemplo, `thebluedog.furgo.mx` o parámetro `?tenant=...`) mediante `GET /api/contexto-inicial`.
+Al ingresar a la pantalla de inicio de sesión, **furgo.mx** detecta la organización correspondiente al subdominio mediante `GET /api/contexto-inicial`, devolviendo **únicamente** branding mínimo del tenant consultado (`id`, `nombre`, `subdominio` y nombres de sucursales activas), sin exponer correos de propietarios ni el directorio de otras estéticas.
 
-La plataforma soporta tres flujos de autenticación:
+La plataforma soporta tres flujos de autenticación protegidos contra fuerza bruta (**HTTP 429** tras 5 intentos fallidos en 60 segundos):
 
-1. **Login Unificado de Colaboradores (`POST /api/auth/login-tenant` / `/api/login`)**: cada colaborador inicia sesión con su **nombre de usuario** y **contraseña/PIN**. El sistema identifica automáticamente su organización, sucursal y rol asignado, cargando únicamente las vistas autorizadas por su perfil.
-2. **Login Corporativo SaaS con JWT (`POST /api/saas/login`)**: autenticación del propietario mediante `email_propietario` y contraseña validada con hash SHA-256. Emite un token **JWT HS256** (vigencia de 24 horas) almacenado en `sessionStorage` e inyectado automáticamente como encabezado `Authorization: Bearer <token>` en las peticiones subsecuentes.
-3. **Login por PIN y Selección de Sucursal (`POST /api/auth/login-pin`)**: modo compatible para estaciones compartidas de mostrador seleccionando organización, sucursal, colaborador y PIN.
+1. **Login Unificado de Colaboradores (`POST /api/auth/login-tenant` / `/api/login`):** cada colaborador inicia sesión con su usuario y contraseña/PIN. Emite un **JWT de sesión completa** con identidad verificada (`organizacion_id`, `sucursal_id`, `usuario_id`, `rol`).
+2. **Login Corporativo SaaS (`POST /api/saas/login`):** autenticación del propietario mediante correo y contraseña verificada con **PBKDF2-HMAC-SHA256 (600,000 iteraciones + salt aleatorio de 16 bytes)** conforme a NIST SP 800-63B (con migración automática transparente desde hashes SHA-256 heredados). Emite JWT HS256 de 24 horas almacenado en `sessionStorage`.
+3. **Login por PIN de Mostrador (`POST /api/auth/login-pin`):** compatible con estaciones compartidas de recepción/caja seleccionando organización, sucursal, colaborador y PIN.
 
-> **Protección Kill-Switch:** si el Super Admin marca una organización como `Suspendida`, todos los intentos de acceso (tanto corporativos como de colaboradores) son bloqueados inmediatamente con error HTTP `403`.
+**Protección Kill-Switch y Cuentas Bloqueadas:** si el Super Admin suspende una organización, el backend bloquea las peticiones operativas (HTTP `403`) y el frontend presenta una pantalla dedicada de cuenta bloqueada por falta de pago, ocultando el panel operativo y cualquier anuncio.
 
 ### 2.2 Control de Turno (Check-In y Check-Out con Corte de Caja)
 
-- **Check-In automático:** cada inicio de sesión exitoso registra automáticamente la hora de entrada del colaborador en la tabla `asistencias` y guarda un evento `LOGIN_EXITOSO` en la bitácora de auditoría. La barra lateral muestra en todo momento la organización, sucursal, plan vigente, usuario activo, rol y hora de entrada.
-- **Check-Out con Corte de Caja:** al finalizar la jornada, el colaborador utiliza el botón de cierre de turno en la barra lateral (`POST /api/checkout`). El sistema abre el modal de corte de caja para declarar el monto final contado, registra `hora_salida` y `monto_corte_caja` en `asistencias`, deja traza en la bitácora (`CHECKOUT_ASISTENCIA`) y cierra la sesión de forma segura.
+- **Check-In automático:** registra la entrada del colaborador en `asistencias` y guarda `LOGIN_EXITOSO` en bitácora.
+- **Check-Out con Corte de Caja (`POST /api/checkout`):** solicita declarar el monto final contado, registra `hora_salida` y `monto_corte_caja`, audita `CHECKOUT_ASISTENCIA` y cierra la sesión.
 
-### 2.3 Espacio de Trabajo Modular (Widgets Interactivos)
+### 2.3 Espacio de Trabajo Modular (`WidgetManager`)
 
-Todos los módulos del Panel Operativo están organizados en bloques inteligentes gestionados por `WidgetManager`, permitiendo que cada usuario adapte su pantalla sin perder información:
-
-- **Reordenamiento (Drag & Drop):** arrastra cualquier bloque desde su barra de título o ícono de agarre para reorganizar el orden dentro del módulo.
-- **Minimizar / Expandir:** colapsa temporalmente los bloques que no necesitas ver (clic en `-`/`+` o doble clic sobre la cabecera). Ningún bloque tiene botón de cerrar para evitar ocultamientos accidentales.
-- **Maximizar a Pantalla Completa:** expande cualquier tabla, calendario o gráfica a pantalla completa (botón expandir; presiona `ESC` o clic fuera para restaurar).
-- **Persistencia local:** el orden y estado minimizado de cada widget se guarda automáticamente en `localStorage` del navegador.
+Todos los módulos permiten arrastrar y reordenar bloques (*Drag & Drop*), minimizar/expandir y maximizar a pantalla completa con persistencia en `localStorage`.
 
 ---
 
-## 3. Roles, Perfiles, Matriz de Permisos y Modo Impersonate
+## 3. Blindaje RBAC, Aprobaciones Remotas y Modo Impersonate (`v0.5.1`)
 
-**furgo.mx** incluye un motor de control de acceso basado en roles (**RBAC**) configurable por organización con **5 perfiles base del sistema** y soporte ilimitado para crear **perfiles personalizados** (por ejemplo: *Gerente de Sucursal*, *Bañador*, *Auxiliar*).
+### 3.1 Cumplimiento RBAC en Servidor (`backend/core/rbac.py`)
 
-### 3.1 Niveles Jerárquicos de Acceso
+El control de acceso se aplica **en el servidor** en cada endpoint operativo mediante dependencias FastAPI (`get_current_session`, `require_activity`, `require_any_activity`, `require_supervisor`):
 
-Cada actividad dentro de los 6 módulos se configura de forma independiente con uno de cuatro niveles:
+- **Fail-closed:** si un rol no existe en la matriz del tenant, no recibe permisos.
+- **Refresco en vivo:** cada petición verifica estado de suscripción (Kill-Switch), estado activo del colaborador y rol actual en `usuarios_crm`, previniendo uso de tokens tras desactivaciones o degradaciones de rol.
+- **Anti-escalación:** un Administrador no puede otorgarse privilegios de Dueño ni modificar o eliminar al último Dueño activo.
+- **Protección de operaciones críticas:** cancelaciones de citas cobradas, reversiones, descuentos y ajustes negativos de caja requieren autorización de supervisor.
+
+### 3.2 Niveles Jerárquicos de Acceso
 
 | Nivel | Etiqueta | Alcance Funcional |
 | :--- | :--- | :--- |
-| `sin_acceso` | **Sin Acceso** | Actividad bloqueada y oculta; el usuario no puede ver ni ejecutar esta función. |
-| `lectura` | **Visibilidad** | Solo consulta de información; no permite crear, editar ni ejecutar cobros. |
-| `operacion` | **Operación** | Permite ver, crear registros y ejecutar las acciones operativas del día a día. |
-| `edicion_total` | **Edición Total** | Control completo: ver, crear, editar, corregir, cancelar o administrar el recurso. |
+| `sin_acceso` | **Sin Acceso** | Actividad bloqueada y oculta en interfaz y backend. |
+| `lectura` | **Visibilidad** | Solo consulta; sin creación, edición ni cobros. |
+| `operacion` | **Operación** | Ver, crear registros y ejecutar operaciones diarias. |
+| `edicion_total` | **Edición Total** | Control completo, correcciones, cancelaciones y administración. |
 
-### 3.2 Matriz Base por Perfil del Sistema
+### 3.3 Autorizaciones Remotas de Supervisor (PIN u OTP Móvil)
 
-El perfil **Dueño** está protegido por el sistema: siempre conserva acceso total al módulo de Configuración y a la Matriz de Perfiles para impedir bloqueos administrativos.
+Cuando un Cajero o Recepcionista intenta ejecutar una operación restringida (código `SUPERVISOR_AUTH_REQUIRED`), el sistema abre un modal dual:
 
-| Módulo / Actividad | Dueño | Administrador | Recepcionista | Cajero | Estilista |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Agenda — Acceso al calendario** | Edición Total | Edición Total | Operación | Operación | Visibilidad |
-| **Agenda — KPIs financieros del día** | Edición Total | Edición Total | Visibilidad | Visibilidad | Sin Acceso |
-| **Agenda — Agendar nuevas citas** | Edición Total | Edición Total | Edición Total | Operación | Sin Acceso |
-| **Agenda — Asistencia y cobro** | Edición Total | Edición Total | Operación | Edición Total | Operación |
-| **Agenda — Editar precios / cancelar** | Edición Total | Edición Total | Operación | Operación | Visibilidad |
-| **Clientes — Padrón completo (BD)** | Edición Total | Edición Total | Sin Acceso | Sin Acceso | Sin Acceso |
-| **Clientes — Buscador lateral privado** | Edición Total | Edición Total | Operación | Operación | Visibilidad |
-| **Clientes — Expediente y perfil** | Edición Total | Edición Total | Operación | Visibilidad | Visibilidad |
-| **Clientes — Alta/edición de dueños** | Edición Total | Edición Total | Operación | Operación | Sin Acceso |
-| **Clientes — Alta/ficha de mascotas** | Edición Total | Edición Total | Operación | Operación | Visibilidad |
-| **Dashboard — Acceso al módulo** | Edición Total | Edición Total | Visibilidad | Visibilidad | Sin Acceso |
-| **Dashboard — KPIs financieros** | Edición Total | Edición Total | Visibilidad | Visibilidad | Sin Acceso |
-| **Dashboard — Gráficas operativas** | Edición Total | Edición Total | Visibilidad | Visibilidad | Sin Acceso |
-| **Dashboard — Alertas de stock** | Edición Total | Edición Total | Visibilidad | Visibilidad | Visibilidad |
-| **Inventario — Acceso al módulo** | Edición Total | Edición Total | Operación | Operación | Operación |
-| **Inventario — Alta/edición productos** | Edición Total | Edición Total | Visibilidad | Visibilidad | Visibilidad |
-| **Inventario — Escáner consumo insumos** | Edición Total | Edición Total | Operación | Operación | Operación |
-| **Inventario — Escáner venta mostrador** | Edición Total | Edición Total | Operación | Edición Total | Sin Acceso |
-| **Caja — Acceso al módulo** | Edición Total | Edición Total | Operación | Edición Total | Sin Acceso |
-| **Caja — Ingresos manuales** | Edición Total | Edición Total | Operación | Edición Total | Sin Acceso |
-| **Caja — Corte de caja y arqueo** | Edición Total | Edición Total | Operación | Edición Total | Sin Acceso |
-| **Configuración — Acceso y gestión total** | Edición Total | Edición Total | Sin Acceso | Sin Acceso | Sin Acceso |
+1. **PIN inmediato de Supervisor:** un Dueño o Administrador presente ingresa su PIN.
+2. **Solicitud Online / OTP de 6 dígitos (`POST /api/autorizaciones/solicitar`):** envía una solicitud en vivo a la bandeja **Autorizaciones Remotas** del Dueño/Administrador (con badge en tiempo real), quien puede aprobarla o rechazarla desde su celular o PC (`POST /api/autorizaciones/{solicitud_id}/resolver`), emitiendo un código OTP de un solo uso con TTL de 30 minutos.
 
-### 3.3 Modo Impersonate (Simulación de Vistas)
+### 3.4 Modo Impersonate con Tokens Temporales (30 min)
 
 Exclusivo para perfiles con permiso `cfg_perfiles_permisos` (**Dueño** y **Administrador**):
 
-1. Desde el botón **Impersonate** de la barra lateral, el administrador puede elegir simular la vista de **cualquier perfil** (base o personalizado) o de un **colaborador específico**.
-2. La interfaz aplica en vivo los permisos visuales de ese perfil y despliega un **banner superior persistente** indicando qué rol se está simulando y quién es el administrador original.
-3. Al hacer clic en **Salir / Restaurar**, regresa de inmediato a su perfil original. Tanto el inicio (`IMPERSONATE_INICIO`) como el cierre (`IMPERSONATE_FIN`) se registran automáticamente en la bitácora de auditoría (`POST /api/auth/impersonate`).
+1. Al activar **Impersonate** (`POST /api/auth/impersonate`), el backend emite un **token JWT temporal de 30 minutos** (`type: "impersonate"`) con el claim firmado `impersonated_by`.
+2. Durante la simulación, el backend aplica los permisos reales del rol simulado (evitando escalaciones) y etiqueta cada acción en bitácora con `[Impersonate por <Admin>]`.
+3. Al salir, se restaura el JWT original y se audita `IMPERSONATE_FIN`.
 
 ---
 
@@ -116,179 +96,141 @@ Exclusivo para perfiles con permiso `cfg_perfiles_permisos` (**Dueño** y **Admi
 
 ### 4.1 Dashboard e Indicadores (`DashboardView`)
 
-Ofrece una fotografía ejecutiva y operativa en tiempo real de la sucursal activa (`GET /api/dashboard`):
-
-- **Indicadores Clave (KPIs):** ingresos totales acumulados, ingresos del día de hoy, ticket promedio por transacción, citas del día (desglosadas en pendientes y completadas), citas totales históricas, total de clientes y mascotas de la organización, y contador de alertas de inventario crítico.
-- **Gráficas Interactivas (Chart.js):**
-  - Distribución de ingresos por método de pago (Efectivo, Tarjeta, Transferencia, etc.).
-  - Demanda operativa por tipo de servicio, estado de citas y productividad por estilista.
-- **Panel de Alertas de Stock Crítico:** destaca todos los productos cuyo inventario actual es menor o igual a su stock mínimo configurado.
-- **Monitor de Actividad Reciente:** listado rápido de las 10 citas más recientes/próximas y los últimos 10 movimientos registrados en caja.
+Fotografía operativa y financiera en tiempo real (`GET /api/dashboard`): KPIs de ingresos, ticket promedio, citas pendientes/completadas, clientes/mascotas, alertas de stock crítico, gráficas por método de pago/servicio/estilista y actividad reciente. En cuentas **Freemium**, muestra el banner oficial de Google AdSense en el encabezado superior.
 
 ### 4.2 Agenda, Turnos y Motor de Disponibilidad (`AgendaView`)
 
-Es el núcleo operativo diario de la estética canina, respaldado por el motor **`AvailabilityEngine`**:
+Respaldado por **`AvailabilityEngine`**:
 
-- **Vistas Día y Semana:** permite alternar entre la programación detallada de un día específico y la cuadrícula semanal completa (Lunes a Domingo), con navegación rápida (día/semana anterior, **Hoy**, siguiente).
-- **Resumen Financiero Diario en Agenda:** calcula automáticamente sobre la fecha consultada: *Por cobrar total*, *Pendiente por cobrar*, *Cobrado real* y desglose por método de pago (*Efectivo*, *Tarjeta* y *Transferencia*).
-- **Motor de Disponibilidad Anti-Sobrecupo (`GET /api/disponibilidad` y `/api/disponibilidad/semana`):**
-  - Cruza la **plantilla semanal** (horario de apertura y cierre, estilistas activos, horario de comida y cuántos estilistas salen a comer), las **excepciones puntuales** (días cerrados o reducciones horarias) y las **citas ya programadas** (excluyendo canceladas).
-  - Calcula cupos libres exactos por bloque considerando la duración real del servicio (mínimo 15 minutos).
-  - **Bloqueos automáticos:** impide agendar o reprogramar en fechas u horarios ya pasados (HTTP `400`) y rechaza cualquier intento de sobrecupo simultáneo (HTTP `409`).
-- **Seguimiento de Estancia en Cabina (5 Etapas):** cada tarjeta de cita permite actualizar en tiempo real la fase en que se encuentra la mascota:
-  1. `Por llegar`
-  2. `Recibida`
-  3. `En servicio`
-  4. `Lista para recoger`
-  5. `Entregada`
-- **Ciclo de Vida y Cobro de Citas:**
-  - **Agendar / Reagendar (`POST /api/citas`, `PUT /api/citas/{id}`):** selecciona mascota (desde el expediente o mediante buscador integrado), servicio del catálogo (heredando duración y tarifa base editables), fecha, bloque horario disponible, estilista y notas especiales. Al reagendar, libera automáticamente el horario anterior.
-  - **Marcar Asistió y Cobrar (`POST /api/citas/{id}/completar`):** marca la cita como `Completada`, registra o actualiza automáticamente el ingreso correspondiente en **Caja** con el método de pago elegido y sincroniza el contador `visitas_acumuladas` de la mascota.
-  - **Marcar No Asistió (`POST /api/citas/{id}/no-asistio`):** registra la inasistencia (diferenciándola de una cancelación anticipada con aviso), libera el espacio en agenda, reversa cualquier cobro asociado en caja y recalcula el contador de lealtad.
-  - **Cancelar con Aviso:** cambia el estado a `Cancelada`, limpia cualquier cobro previo en caja y libera el cupo.
+- Vistas **Día** y **Semana** con resumen financiero diario (*Por cobrar*, *Pendiente*, *Cobrado* y desglose por método de pago).
+- Cálculo exacto de cupos cruzando plantilla semanal, horarios de comida, excepciones y citas activas (bloquea pasado con HTTP `400` y sobrecupo con HTTP `409`).
+- Seguimiento de estancia en 5 etapas (`Por llegar`, `Recibida`, `En servicio`, `Lista para recoger`, `Entregada`).
+- Acciones de ciclo de vida: agendar/reagendar, **Asistió y Cobrar** (registra ingreso en Caja + suma sello de lealtad), **No Asistió** y **Cancelar** (con autorización de supervisor si ya tenía cobro).
 
 ### 4.3 Clientes, Mascotas, Expedientes y Lealtad (`ClientesView`)
 
-Diseñado con **protección anti-robo de cartera** para resguardar la base de datos comercial de la estética:
+- **Buscador lateral privado (`GET /api/clientes/buscar`):** muestra coincidencias puntuales con teléfono enmascarado (`•••• ••1234`) y sanitización anti-XSS.
+- **Padrón completo (`GET /api/clientes-mascotas/padron`):** reservado a Dueño/Administrador con filtros combinables por columna.
+- **Expediente integral y ficha técnica canina:** raza, peso, edad, alergias médicas, temperamento, número de navaja, tipo de shampoo, estilo de corte y hash de lealtad único `PET-...`.
 
-- **Buscador Lateral Privado (`GET /api/clientes/buscar`):** disponible para recepción, caja y estilistas con mínimo 2 caracteres de búsqueda (por nombre del dueño, teléfono, nombre de mascota o código `PET-...`). Muestra únicamente coincidencias puntuales y **enmascara el celular** mostrando solo los últimos 4 dígitos (`•••• ••1234`), evitando la extracción masiva de la cartera.
-- **Padrón Completo de Clientes y Mascotas (`GET /api/clientes-mascotas/padron`):** pestaña reservada por defecto para **Dueño** y **Administrador**. Presenta un selector entre la tabla general de **Clientes** y la tabla general de **Mascotas**, con **filtros combinables por columna** y limpieza rápida.
-- **Expediente Integral del Cliente (`GET /api/clientes/{id}/expediente`):**
-  - **Resumen de actividad:** total de mascotas, citas totales, citas completadas, citas programadas, monto total invertido, última visita y próxima cita.
-  - **Historial unificado** de todas las citas del cliente a través de cualquier sucursal de la organización.
-  - **Botón rápido para agendar cita** directamente para cualquiera de sus mascotas.
-- **Ficha Técnica y Clínica de Mascotas (`POST /api/mascotas`):** almacena raza, peso (kg), edad, **alergias médicas**, **temperamento** (ej. Dócil), **número de navaja**, **tipo de shampoo** y **estilo de corte**, junto con su historial individual de servicios.
-- **Programa de Lealtad con Hash Único (`PET-...`):** al registrar una mascota, `SecurityManager.generar_hash_lealtad` genera automáticamente un identificador único e irrepetible (`PET-` + 12 caracteres SHA-256 derivados del teléfono del dueño y el UUID de la mascota). El contador `visitas_acumuladas` se sincroniza automáticamente con las citas completadas reales.
+### 4.4 Inventario, Escáner y Caja (`InventarioCajaView`)
 
-### 4.4 Inventario y Terminal de Escáner (`InventarioCajaView`)
+- Gestión de existencias y alertas de `stock <= stock_minimo`.
+- **Terminal de Escáner (`POST /api/escanear`):** lectura de tarjetas `PET-...`, consulta de producto, consumo de insumo (`descontar_insumo`) y venta en mostrador (`vender_producto` con abono automático en Caja).
+- **Caja (`GET/POST /api/caja`):** consolidación de ingresos de citas, mostrador y movimientos manuales ligados al corte de turno.
 
-Centraliza el control de productos comerciales e insumos internos por sucursal:
+### 4.5 Configuración, Personal, Sucursales y Bitácora (`ConfigPersonalView`)
 
-- **Catálogo de Existencias (`GET /api/inventario`, `POST /api/inventario`):** registra productos e insumos especificando nombre, categoría (Insumo, Accesorio, Alimento, etc.), stock inicial, stock mínimo de alerta y precio de venta.
-- **Alertas Automáticas:** cualquier artículo con `stock <= stock_minimo` se resalta como crítico tanto en el módulo de Inventario como en el Dashboard.
-- **Terminal de Escáner Multipropósito (`POST /api/escanear`):** compatible con lectores de código de barras USB/Bluetooth o captura manual:
-  - **Modo Lealtad (códigos `PET-...`):** reconoce instantáneamente la tarjeta de la mascota, muestra su ficha técnica, su dueño (con teléfono enmascarado) y su saldo actualizado de visitas acumuladas.
-  - **Modo Consulta de Producto:** busca por ID o coincidencia de nombre en el inventario de la sucursal y muestra existencias y precio.
-  - **Modo Consumo de Insumo (`descontar_insumo`):** descuenta del stock la cantidad consumida durante un servicio (ej. shampoo o acondicionador) validando suficiencia de inventario y registrando auditoría.
-  - **Modo Venta en Mostrador (`vender_producto`):** descuenta el stock vendido y genera automáticamente el movimiento de ingreso correspondiente en **Caja** con el método de pago seleccionado.
-
-### 4.5 Caja, Cobros y Cortes (`InventarioCajaView`)
-
-Mantiene la trazabilidad financiera completa de cada sucursal (`GET /api/caja`, `POST /api/caja`):
-
-- **Ingresos Automáticos:** consolida en tiempo real los cobros provenientes de citas marcadas como completadas y de ventas de mostrador registradas desde el escáner.
-- **Registro de Ingresos Manuales:** permite capturar conceptos adicionales (propinas, servicios extra, pagos directos) indicando concepto, monto, método de pago (`Efectivo`, `Tarjeta`, `Transferencia`) y colaborador/estilista asociado.
-- **Historial y Totales:** muestra el acumulado total de ingresos y el detalle cronológico de movimientos.
-- **Arqueo y Corte al Cierre:** integrado directamente con el flujo de Check-Out del colaborador para dejar constancia del efectivo declarado al terminar el turno.
-
-### 4.6 Configuración, Personal, Sucursales y Bitácora (`ConfigPersonalView`)
-
-Módulo administrativo reservado al **Dueño** y **Administrador** (o perfiles autorizados), dividido en siete bloques operativos:
-
-1. **Reglas Generales y Plantilla Semanal de Agenda (`GET/PUT /api/agenda-config`, `PUT /api/agenda-config/plantilla`):** define el modo de asignación, el intervalo de bloques (en minutos) y, para cada uno de los 7 días de la semana (Lunes a Domingo), si la sucursal opera, hora de apertura, hora de cierre, número de estilistas activos, horario de comida y cuántos estilistas descansan simultáneamente.
-2. **Catálogo de Servicios (`POST/PUT /api/agenda-config/servicios`):** alta y gestión de los servicios de estética con su duración estándar en minutos y precio base.
-3. **Excepciones de Calendario (`POST/PUT /api/agenda-config/excepciones`):** registra días festivos/cierres de día completo (`cerrado_todo_el_dia`) o ajustes temporales de capacidad en un rango horario específico con motivo documentado.
-4. **Matriz de Perfiles y Permisos (`GET /api/perfiles`, `PUT /api/perfiles-matriz`, `POST/PUT/DELETE /api/perfiles`):** tabla interactiva para ajustar los niveles de acceso por módulo y actividad, crear perfiles personalizados, renombrarlos o eliminarlos (excepto los perfiles base del sistema).
-5. **Administración de Colaboradores (`GET/POST /api/personal`, `PUT/DELETE /api/personal/{id}`):** gestiona toda la plantilla de la organización, asigna sucursal y perfil, permite cambiar nombre de usuario, contraseña/PIN o activar/desactivar acceso. Incluye validación contra nombres duplicados, control de cuota `max_usuarios` y protección que impide eliminar al último usuario con rol `Dueño`.
-6. **Gestión de Sucursales (`POST /api/sucursales`):** permite dar de alta nuevas ubicaciones dentro de la organización (con nombre, dirección y teléfono), inicializando su configuración base de agenda y validando automáticamente la cuota `max_sucursales` del plan contratado.
-7. **Bitácora de Auditoría (`GET /api/bitacora`):** muestra los últimos 100 eventos críticos de la sucursal (accesos exitosos y fallidos, altas/ediciones de citas, cobros, movimientos de inventario/caja, cambios de personal, simulaciones Impersonate y bloqueos por cuota excedida).
+Administra reglas de agenda, plantilla semanal de 7 días, catálogo de servicios, excepciones de calendario, matriz RBAC personalizable, plantilla de colaboradores (con cuota `max_usuarios`), alta de sucursales (con cuota `max_sucursales`) y bitácora de auditoría (`GET /api/bitacora`).
 
 ---
 
-## 5. Planes de Suscripción, Motor de Cuotas y Actualización (Upgrade)
+## 5. Monetización Freemium con Google AdSense (`v0.5.2` / Tarea 2.4)
 
-**furgo.mx** incorpora un **Motor de Cuotas (`QuotaService`)** que controla en tiempo real tres recursos por organización: **Sucursales**, **Colaboradores (Usuarios)** y **Clientes**.
+Para ofrecer el **Plan Freemium** sin costo fijo manteniendo una interfaz limpia y conforme a políticas de Google AdSense:
 
-### 5.1 Catálogo Oficial de Planes
-
-| Plan | Precio Mensual (MXN) | Máx. Sucursales | Máx. Colaboradores | Máx. Clientes | Perfil Ideal |
-| :--- | :---: | :---: | :---: | :---: | :--- |
-| **Freemium** | Gratis ($0) | 1 | 2 | 100 | Inicio sin costo fijo para estéticas nuevas (incluye anuncios). |
-| **Básico** | $499 | 1 | 5 | 500 | Operación diaria sin anuncios para estéticas independientes en crecimiento. |
-| **Pro** *(Destacado)* | $999 | 5 | 25 | 5,000 | Gestión multi-sucursal, equipo ampliado y operación consolidada. |
-| **Enterprise** | $2,499 | 20 | 100 | 50,000 | Cadenas y franquicias de alto volumen con soporte prioritario. |
-
-### 5.2 Funcionamiento del Control de Cuotas y Modal de Upgrade
-
-- **Consulta en tiempo real (`GET /api/cuotas`):** disponible desde el indicador del plan en la barra lateral y desde la sección de Configuración. Muestra barras de progreso por recurso (azul en uso normal, ámbar a partir del 80% y rojo al llegar al 100%).
-- **Validación automática en altas:** los endpoints de creación de clientes (`POST /api/clientes`), personal (`POST /api/personal`) y sucursales (`POST /api/sucursales` y Super Admin) validan el límite configurado en `organizaciones` antes de insertar.
-- **Respuesta ante límite alcanzado:** cuando una cuenta alcanza el 100% de un recurso, el backend bloquea la operación con **HTTP `403`** y código estructurado `QUOTA_EXCEEDED`, registra el evento `CUOTA_EXCEDIDA` en bitácora y el cliente frontend abre automáticamente el **Modal de Actualización de Plan (`UpgradePlanModal`)**.
-- **Escalamiento guiado:** el modal destaca el recurso bloqueado, compara los cuatro planes, marca automáticamente el **plan recomendado** que resuelve el límite y genera una solicitud directa de actualización hacia `hola@furgo.mx` (o activación inmediata desde la Consola Super Admin).
+- **Carga 100% condicional (`AdSenseManager.js` + `GET /api/adsense-config`):** el script `adsbygoogle.js` **nunca** está presente de forma estática en `index.html`. Solo se inyecta dinámicamente cuando el backend valida en vivo contra `organizaciones` que el plan es `Freemium` y existen credenciales en `backend/.env` (`ADSENSE_CLIENT_ID`, `ADSENSE_SLOT_DASHBOARD`, `ADSENSE_SLOT_AGENDA`, `ADSENSE_SLOT_SIDEBAR`, `ADSENSE_TEST_MODE`).
+- **Medidas oficiales estándar de Google AdSense:**
+  - **Encabezado superior de Dashboard (`#adsense-slot-dashboard`) y Agenda (`#adsense-slot-agenda`):** `728 × 90 px` (*Leaderboard* en escritorio `>= 1080px`) y `320 × 100 px` (*Large Mobile Banner* en móvil/pantallas compactas `< 1080px`).
+  - **Menú lateral izquierdo (`#adsense-slot-sidebar`):** `200 × 200 px` (*Small Square*, ajustado al ancho de `248px` del `#sidebar`; se oculta automáticamente al colapsar el menú o activar modo barra superior).
+- **Cero anuncios en planes de pago:** en `Básico`, `Pro` y `Enterprise` (así como en login o cuenta bloqueada por pago), el endpoint responde `mostrar_anuncios: false` sin exponer credenciales, el script se remueve y los 3 contenedores quedan ocultos y vacíos de inmediato, incluso tras un *upgrade* en vivo sin volver a iniciar sesión.
 
 ---
 
-## 6. Consola Maestra Super Admin (`furgo.mx`)
+## 6. Catálogo Dinámico de Planes, Cuotas y Add-ons (`v0.5.3` / Tarea 3.1)
 
-Accesible en `/superadmin.html`, está diseñada para que el operador del SaaS administre comercial y técnicamente a todas las estéticas suscriptoras desde un solo tablero:
+### 6.1 Arquitectura 100% Editable desde Base de Datos
 
-### 6.1 Acceso y Tablero Financiero Global (`POST /api/superadmin/login`, `GET /api/superadmin/dashboard`)
+Para permitir ajustar tarifas y cuotas tras el estudio de costos y competencia sin modificar código, la migración SQL `backend/scripts/migrations/001_catalogo_planes_suscripciones_addons.sql` crea cuatro tablas en Supabase:
 
-- Autenticación mediante credenciales maestras configuradas en variables de entorno (`SUPERADMIN_EMAIL` / `SUPERADMIN_PASSWORD`).
-- **KPIs Globales del SaaS:** MRR estimado, ARR proyectado (MRR × 12), total de organizaciones (activas y suspendidas), total de sucursales, colaboradores, clientes, mascotas y citas procesadas en toda la plataforma.
-- **Gráfica de MRR por Plan:** distribución visual de ingresos mensuales recurrentes entre los planes suscritos.
-- **Directorio de Tenants:** listado completo de organizaciones con consumo actual frente a cuotas contratadas (`usados / máximo`).
+- `planes_catalogo`: precios mensual/anual, descuento anual, tarifa de sucursal extra, cuotas (`max_sucursales`, `max_usuarios`, `max_clientes`), características y bandera `es_precio_provisional`.
+- `addons_catalogo`: paquetes de **WhatsApp Business** (200 y 500 mensajes/mes), **Timbrado CFDI 4.0** (50 y 200 timbres/mes) y **Sucursal Adicional**.
+- `suscripciones`: historial y suscripción activa por organización (lista para webhooks de Stripe México / Mercado Pago en Fase 3).
+- `addons_organizacion`: complementos contratados y consumo mensual por organización.
 
-### 6.2 Onboarding 1-Click (`POST /api/superadmin/organizaciones`)
+### 6.2 Tarifas Referenciales Iniciales (Editables en Super Admin)
 
-Permite dar de alta una estética canina completamente operativa en una sola transacción:
+| Plan | Mensual Referencial (MXN + IVA) | Máx. Sucursales | Máx. Usuarios | Máx. Clientes | Publicidad |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **Freemium** | Gratis ($0) | 1 | 2 | 100 | Sí (Google AdSense) |
+| **Básico** | $499 *(provisional)* | 1 | 5 | 500 | Sin anuncios |
+| **Pro** *(Destacado)* | $999 *(provisional)* | 5 | 25 | 5,000 | Sin anuncios |
+| **Enterprise** | $2,499 *(provisional)* | 20 | 100 | 50,000 | Sin anuncios |
 
-1. Crea la **Organización** con su plan, límites personalizados (u oficiales del plan), correo propietario único y contraseña corporativa hasheada (SHA-256).
-2. Crea la **Sucursal Matriz** con dirección y teléfono.
-3. Crea el usuario **Dueño** inicial con su PIN de acceso.
-4. Aprovisiona automáticamente la **configuración base de agenda** (modo global, intervalos de 60 min), la **plantilla semanal de 7 días** (Lunes a Sábado de 09:00 a 18:00 con comida de 14:00 a 15:00; Domingo inactivo) y un **catálogo semilla de 3 servicios** (*Baño Básico*, *Baño y Corte Completo*, *Corte de Uñas y Limpieza de Oídos*).
-5. Genera el **Kit de Bienvenida / Ficha de Acceso copiable** con la URL del subdominio (`https://<subdominio>.furgo.mx`), correo propietario, contraseña inicial, sucursal y PIN del Dueño.
-
-### 6.3 Gobierno de Suscripciones, Sucursales, Kill-Switch y Auditoría Global
-
-- **Edición de Plan y Cuotas (`PUT /api/superadmin/organizaciones/{org_id}`):** permite cambiar el plan (actualizando cuotas automáticamente) o asignar cuotas a la medida (`max_sucursales`, `max_usuarios`, `max_clientes`), así como actualizar correo o contraseña corporativa.
-- **Alta de Sucursales por Tenant (`POST /api/superadmin/organizaciones/{org_id}/sucursales`):** agrega una nueva sucursal respetando la cuota `max_sucursales` e inicializa automáticamente su encargado (`Administrador`), horarios, plantilla semanal y servicios semilla.
-- **Kill-Switch en Tiempo Real (`POST /api/superadmin/organizaciones/{org_id}/toggle-estado`):** alterna de forma inmediata el estado entre `Activa` y `Suspendida`, cortando o restableciendo el acceso de todos los usuarios de esa organización.
-- **Bitácora de Auditoría Global:** concentra los últimos 60 eventos más recientes a través de todos los tenants registrados en `furgo.mx`.
+**Motor de Cuotas y Modal de Upgrade (`QuotaService` + `UpgradePlanModal`):** cualquier alta que alcance el 100% de cuota devuelve HTTP `403` estructurado (`QUOTA_EXCEEDED`), audita `CUOTA_EXCEDIDA` y despliega el modal mostrando el consumo, planes disponibles, plan recomendado y la tira dinámica de **Complementos Opcionales (Add-ons)**.
 
 ---
 
-## 7. Landing Page Comercial (`/landing`)
+## 7. Consola Maestra Super Admin (`/superadmin.html`)
 
-La carpeta independiente `landing/` (servida localmente en `/landing` o desplegable en un dominio raíz estático como `furgo.mx`) ofrece herramientas interactivas orientadas a la conversión comercial:
+Protegida al 100% mediante **JWT criptográfico exclusivo (`type: "superadmin"`, expiración 8h)** validado por `Depends(require_superadmin)` y enviada automáticamente en `X-Superadmin-Token`:
 
-- **Test Drive Interactivo en Vivo:** el visitante escribe el nombre de su estética, visualiza al instante su subdominio simulado (`https://<estetica>.furgo.mx`) y prueba tres micro-simuladores: agenda inteligente respetando horarios de comida, tarjeta de lealtad con escaneo de sellos (`+1 visita`) y tablero de métricas de sucursal con alertas de stock.
-- **Calculadora de ROI:** desliza citas diarias, ticket promedio y número de sucursales para proyectar recuperación de ingresos mensuales y horas administrativas ahorradas.
-- **Configurador Interactivo de Plan y FAQ:** ayuda al prospecto a identificar el plan adecuado según su tamaño de operación.
-- **Captación de Leads y Acceso de Clientes:** formulario de solicitud de demo (con soporte opcional para webhook), botones directos a WhatsApp contextuales y modal de acceso rápido por subdominio hacia el CRM operativo.
+- **MRR & Clientes SaaS:** KPIs financieros globales (alimentados en vivo por el catálogo de planes), gráfica MRR por plan, botón desplegable de **Filtros** (por Plan, Estado Activas/Suspendidas y búsqueda rápida con contadores en vivo), botón **+ Freemium Demo** (deshabilitado automáticamente en `ENVIRONMENT=production`), Kill-Switch 1-Click e **Impersonate** por organización y sucursal.
+- **Alta Cliente 1-Click:** aprovisiona Organización (con contraseña hasheada en PBKDF2-HMAC-SHA256), Sucursal Matriz, usuario Dueño con PIN, agenda, plantilla semanal, servicios base y Kit de Bienvenida copiable.
+- **Planes y Sucursales:** edición de cuotas/suscripciones y expansión de sucursales por tenant.
+- **Catálogo Planes y Add-ons (`v0.5.3`):** pestaña dedicada para editar precios, cuotas, cantidades incluidas y cambiar de `Provisional` a `Precio Definitivo` en tiempo real sin tocar código.
+- **Auditoría Global:** bitácora transversal multi-tenant con sanitización anti-XSS.
 
 ---
 
-## 8. Referencia Rápida de Endpoints de la API (`v0.5.0`)
+## 8. Sitio Web Comercial, Espacios para Diseños, `/registro` y Legales (`v0.5.4` / Tarea 3.1B)
 
-| Grupo | Método y Ruta | Descripción |
-| :--- | :--- | :--- |
-| **Salud** | `GET /api/health` | Verifica estado operativo y versión (`0.5.0`). |
-| **Autenticación** | `GET /api/contexto-inicial` | Detecta tenant por subdominio y lista sucursales activas. |
-| **Autenticación** | `POST /api/saas/login` | Login corporativo del propietario con emisión de JWT HS256 (24 h). |
-| **Autenticación** | `POST /api/auth/login-tenant` | Login unificado de colaboradores o propietario (`Usuario + Contraseña/PIN`). |
-| **Autenticación** | `POST /api/auth/login-pin` | Login operativo por PIN y sucursal. |
-| **Autenticación** | `POST /api/auth/impersonate` | Registra inicio/fin de simulación de perfil en bitácora. |
-| **Cuotas y Sucursales** | `GET /api/cuotas` | Consumo en tiempo real de sucursales, usuarios y clientes + catálogo de planes. |
-| **Cuotas y Sucursales** | `POST /api/sucursales` | Alta de sucursal con validación de cuota `max_sucursales`. |
-| **Dashboard** | `GET /api/dashboard` | KPIs, gráficas, alertas de stock, próximas citas y últimos movimientos de caja. |
-| **Clientes y Mascotas** | `GET /api/clientes/buscar` | Buscador privado con teléfonos enmascarados (mín. 2 caracteres). |
-| **Clientes y Mascotas** | `GET /api/clientes-mascotas/padron` | Padrón completo filtrable de clientes y mascotas (Dueño/Admin). |
-| **Clientes y Mascotas** | `GET /api/clientes/{id}/expediente` | Expediente integral del cliente, historial y fichas técnicas de mascotas. |
-| **Clientes y Mascotas** | `POST /api/clientes` | Alta de cliente con validación de cuota `max_clientes`. |
-| **Clientes y Mascotas** | `POST /api/mascotas` | Alta de mascota y generación automática de hash de lealtad `PET-...`. |
-| **Agenda y Citas** | `GET /api/disponibilidad` | Bloques disponibles y cupos para una fecha y duración. |
-| **Agenda y Citas** | `GET /api/disponibilidad/semana` | Disponibilidad completa de los 7 días de la semana en lote. |
-| **Agenda y Citas** | `GET /api/citas` | Lista citas (por fecha o rango) con resumen financiero del período. |
-| **Agenda y Citas** | `POST /api/citas` / `PUT /api/citas/{id}` | Crea, reagenda, actualiza etapa de estancia, edita o cancela citas. |
-| **Agenda y Citas** | `POST /api/citas/{id}/completar` | Marca Asistió, registra cobro en caja y sincroniza visitas de lealtad. |
-| **Agenda y Citas** | `POST /api/citas/{id}/no-asistio` | Marca No Asistió, libera bloque, reversa cobro y actualiza lealtad. |
-| **Inventario y Escáner** | `GET /api/inventario` / `POST /api/inventario` | Lista existencias/alertas y crea productos o insumos. |
-| **Inventario y Escáner** | `POST /api/escanear` | Procesa tarjetas `PET-...` y acciones de inventario (consulta, descuento, venta). |
-| **Caja y Turnos** | `GET /api/caja` / `POST /api/caja` | Lista movimientos e ingresos totales; registra ingresos manuales. |
-| **Caja y Turnos** | `POST /api/checkout` | Registra salida de turno y monto de corte de caja en asistencias. |
-| **Configuración** | `GET/PUT /api/agenda-config` | Consulta y actualiza reglas generales, plantilla semanal, servicios y excepciones. |
-| **Personal y Perfiles** | `GET/POST /api/personal` · `PUT/DELETE /api/personal/{id}` | Gestión completa de colaboradores (con cuota `max_usuarios`) y asistencias. |
-| **Personal y Perfiles** | `GET /api/perfiles` · `PUT /api/perfiles-matriz` | Consulta y edición masiva o individual de perfiles y permisos RBAC. |
-| **Auditoría** | `GET /api/bitacora` | Consulta los últimos 100 eventos de auditoría de la sucursal. |
-| **Super Admin** | `POST /api/superadmin/login` · `GET /api/superadmin/dashboard` | Acceso maestro y tablero global MRR/ARR, tenants y auditoría. |
-| **Super Admin** | `POST/PUT /api/superadmin/organizaciones` | Onboarding 1-Click, actualización de planes/cuotas, Kill-Switch y alta de sucursales. |
+Servido en `/landing/` (y con atajos limpios `/registro`, `/privacidad` y `/terminos`):
+
+- **Diseño Blue Heeler × Editorial (`landing/index.html`):** Test Drive interactivo con nombre de estética personalizado, calculadora ROI, configurador de **4 planes** (`Freemium`, `Básico`, `Pro`, `Enterprise`) y bloque de **Add-ons** hidratados en vivo desde `GET /api/saas/planes`.
+- **4 Espacios Reservados para Diseños Propios (`landing/assets/README_DISENOS.md`):** carga automática al colocar archivos en `landing/assets/custom/` (`hero-showcase.webp` 16:9, `crm-preview.webp` 16:10, `mobile-showcase.webp` 4:5 y `registro-visual.webp` 4:3).
+- **Registro Self-Service Integrado (`/registro`):** formulario guiado *mobile-first* con vista previa en vivo de subdominio `*.furgo.mx`, selector de plan y add-ons desde `/api/saas/planes`, medidor de seguridad de contraseña, PIN del dueño y casilla legal obligatoria con marca de tiempo ISO-8601.
+- **Páginas Legales (`/privacidad` y `/terminos`):** Aviso de Privacidad Integral conforme a LFPDPPP (roles Responsable/Encargado, declaración de cookies de Google AdSense en Freemium y derechos ARCO) y Términos y Condiciones SaaS México.
+
+---
+
+## 9. Ciberseguridad y Cumplimiento (`v0.5.5`)
+
+El detalle completo y la matriz auditable se mantienen en `docs/SEGURIDAD_CUMPLIMIENTO.md`. Resumen de controles activos:
+
+- **OWASP A01:** RBAC en servidor fail-closed, aislamiento estricto multi-tenant, JWT criptográfico `SuperAdmin` en todas las rutas administrativas y cierre de fuga de directorio/correos en `/api/contexto-inicial`.
+- **NIST SP 800-63B / OWASP A02:** PBKDF2-HMAC-SHA256 (600,000 iteraciones + salt aleatorio de 16 bytes), comparación `hmac.compare_digest` y actualización transparente de hashes heredados.
+- **OWASP A03:** consultas parametrizadas vía SDK Supabase, validación Pydantic y sanitización central `escapeHtml()` en vistas frontend.
+- **OWASP A05:** CORS por lista blanca (`CORS_ALLOWED_ORIGINS`) y cabeceras defensivas (`CSP`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`).
+- **OWASP A07:** rate limiting en ventana deslizante (`SlidingWindowRateLimiter`, HTTP `429` + `Retry-After`) y respuestas 401 uniformes anti-enumeración.
+- **PCI-DSS (SAQ-A) e ISO 27001 / LFPDPPP:** cero almacenamiento de tarjetas en backend/BD, migración SQL de Row Level Security (`002_rls_multitenant_iso27001.sql`) y trazabilidad de consentimiento electrónico.
+
+---
+
+## 10. Referencia Rápida de Endpoints de la API (`v0.5.5`)
+
+| Grupo | Método y Ruta | Protección | Descripción |
+| :--- | :--- | :---: | :--- |
+| **Salud** | `GET /api/health` | Público | Verifica estado operativo y versión (`0.5.5`). |
+| **Web Comercial** | `GET /landing/`, `/registro`, `/privacidad`, `/terminos` | Público | Sitio comercial, registro *self-service* y textos legales. |
+| **Catálogo SaaS** | `GET /api/saas/planes` | Público | Catálogo en vivo de planes y add-ons desde Supabase (o fallback referencial). |
+| **Catálogo SaaS** | `GET /api/saas/suscripcion` | JWT Sesión | Suscripción vigente y add-ons contratados de la organización. |
+| **Autenticación** | `GET /api/contexto-inicial` | Público | Branding mínimo del subdominio consultado (sin correos ni otros tenants). |
+| **Autenticación** | `POST /api/saas/login` · `/api/auth/login-tenant` · `/api/auth/login-pin` | Rate Limit | Login corporativo, unificado o por PIN con PBKDF2 y JWT HS256. |
+| **Autenticación** | `POST /api/auth/impersonate` | JWT Admin | Emite token temporal de 30 min para simulación de perfil y audita evento. |
+| **Autorizaciones** | `POST /api/autorizaciones/solicitar` · `GET .../pendientes` · `POST .../{id}/resolver` | JWT Sesión | Aprobaciones remotas de supervisor con OTP de 6 dígitos (TTL 30 min). |
+| **Publicidad** | `GET /api/adsense-config` | JWT Sesión | Configura Google AdSense únicamente en cuentas Freemium. |
+| **Cuotas y Sucursales** | `GET /api/cuotas` · `POST /api/sucursales` | JWT Sesión | Consumo en tiempo real, planes/add-ons y alta de sucursales con cuota. |
+| **Operación CRM** | `/api/dashboard`, `/api/disponibilidad*`, `/api/citas*`, `/api/clientes*`, `/api/mascotas`, `/api/inventario`, `/api/escanear`, `/api/caja`, `/api/checkout` | JWT + RBAC | Operación diaria aislada por organización y sucursal. |
+| **Administración CRM** | `/api/agenda-config*`, `/api/personal*`, `/api/perfiles*`, `/api/bitacora` | JWT + RBAC | Configuración de sucursal, personal, matriz RBAC y bitácora. |
+| **Super Admin** | `POST /api/superadmin/login` | Rate Limit | Login maestro con emisión de JWT `type='superadmin'` (8 h). |
+| **Super Admin** | `GET /api/superadmin/dashboard`, `POST/PUT .../organizaciones*`, `.../toggle-estado`, `.../sucursales`, `.../impersonate`, `.../seed-freemium-demo` | JWT SuperAdmin | Gobierno multi-tenant, Kill-Switch, Impersonate y pruebas demo (bloqueadas en prod). |
+| **Super Admin Catálogo** | `GET /api/superadmin/catalogo-planes`, `PATCH .../catalogo-planes/{codigo}`, `PATCH .../catalogo-addons/{codigo}`, `GET/POST .../organizaciones/{id}/addons` | JWT SuperAdmin | Edición en vivo de precios/cuotas y asignación de add-ons por organización. |
+
+---
+
+## 11. Mapa de Versiones de furgo.mx
+
+| Versión | Hito / Alcance | Estado |
+| :--- | :--- | :---: |
+| `v0.4.0` | Login corporativo JWT `/api/saas/login`, Consola Super Admin y rebranding a `furgo.mx` (Tarea `2.1`). | Completado |
+| `v0.5.0` | Motor de cuotas por plan (`QuotaService`) y modal de upgrade (Tarea `2.3`). | Completado |
+| `v0.5.1` | Blindaje RBAC en backend, tokens temporales de Impersonate y aprobaciones remotas OTP (Tarea `2.2`). | Completado |
+| `v0.5.2` | Google AdSense exclusivo en Plan Freemium (medidas oficiales), filtros Super Admin y `+ Freemium Demo` (Tarea `2.4`). | Completado |
+| `v0.5.3` | Catálogo dinámico editable de planes, suscripciones y add-ons + Migración SQL `001` (Tarea `3.1`). | Completado |
+| `v0.5.4` | Sitio web comercial Blue Heeler, 4 slots para diseños propios, `/registro`, `/privacidad` y `/terminos` (Tarea `3.1B`). | Completado |
+| **`v0.5.5`** *(Actual)* | **Blindaje integral de ciberseguridad OWASP / NIST / ISO 27001 + Migración SQL `002` RLS (38/38 pruebas).** | **Completado** |
+| `v0.6.0` *(Siguiente)* | Registro público *self-service* transaccional (`POST /api/saas/registro`, validación de disponibilidad y consentimiento legal — Tarea `3.2`). | Pendiente |
+| `v0.7.0` | Pasarela de pagos recurrentes (Stripe México / Mercado Pago) + webhooks firmados (Tarea `3.3`). | Pendiente |
+| `v0.9.0` | Despliegue cloud en producción (`furgo.mx` en Vercel + FastAPI en Render/Railway + Supabase RLS — Tareas `4.1`–`4.3`). | Pendiente |
+| `v1.0.0` | Aprobación Google AdSense, piloto beta con 5–10 estéticas reales y lanzamiento comercial (Tareas `4.4` y Fase 5). | Pendiente |
