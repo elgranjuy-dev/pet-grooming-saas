@@ -1,0 +1,214 @@
+================================================================================
+GUÍA DE MIGRACIÓN A LA NUBE — furgo.mx (pet-grooming-saas)
+================================================================================
+Proyecto:      furgo.mx (Repositorio: elgranjuy-dev/pet-grooming-saas)
+Versión base:  v0.5.0
+Fecha:         2026-11-29
+Arquitectura:  FastAPI (Python) + Supabase (PostgreSQL) + Frontend Modular ES6 + Landing Estática
+
+--------------------------------------------------------------------------------
+1. OBJETIVO Y ARQUITECTURA OBJETIVO EN LA NUBE
+--------------------------------------------------------------------------------
+Esta guía documenta el proceso paso a paso para migrar furgo.mx desde el entorno
+local unificado (puerto 8001 vía iniciar_local.sh) hacia una arquitectura cloud
+separada, segura y escalable bajo el dominio furgo.mx:
+
+  [Usuario / Estética Canina]
+        |
+        +--> https://furgo.mx (y www.furgo.mx)
+        |      Landing Page comercial estática (carpeta landing/)
+        |      Proveedor: Vercel o Cloudflare Pages
+        |
+        +--> https://app.furgo.mx
+        |      CRM Operativo + Consola Super Admin (carpeta frontend/)
+        |      Proveedor: Vercel o Cloudflare Pages
+        |      Apunta vía window.API_BASE_URL a https://api.furgo.mx/api
+        |
+        +--> https://api.furgo.mx
+        |      Backend FastAPI + Uvicorn (carpeta backend/)
+        |      Proveedor: Render o Railway
+        |      Healthcheck: GET /api/health
+        |
+        +--> Supabase (PostgreSQL gestionado: pet-grooming-saas-prod)
+               Base de datos multi-tenant con Row Level Security (RLS)
+               y respaldos automáticos diarios.
+
+--------------------------------------------------------------------------------
+2. PRERREQUISITOS Y PREPARACIÓN PREVIA AL DESPLIEGUE
+--------------------------------------------------------------------------------
+Antes de desplegar a producción, verifica los siguientes requisitos:
+
+  1. Dominio `furgo.mx` registrado y con acceso al panel DNS (Cloudflare DNS
+     recomendado para proxying, SSL automático y gestión ágil de registros).
+  2. Cuenta y proyecto en producción en Supabase (`pet-grooming-saas-prod`).
+  3. Cuenta en Render o Railway conectada al repositorio GitHub
+     `elgranjuy-dev/pet-grooming-saas`.
+  4. Cuenta en Vercel o Cloudflare Pages conectada al mismo repositorio para
+     desplegar `frontend/` y `landing/` de forma independiente.
+  5. Generación de secretos criptográficos fuertes para producción (nunca
+     reutilizar claves locales ni credenciales por defecto):
+       openssl rand -hex 32   # Para JWT_SECRET_KEY
+
+--------------------------------------------------------------------------------
+3. AJUSTES DE SEGURIDAD Y CONFIGURACIÓN EN EL CÓDIGO ANTES DE PRODUCCIÓN
+--------------------------------------------------------------------------------
+Revisión técnica basada en el estado actual del repositorio (v0.5.0):
+
+  3.1. Restricción de CORS en `backend/main.py`
+       - Actualmente `CORSMiddleware` utiliza `allow_origins=["*"]`.
+       - En producción, leer `ALLOWED_ORIGINS` desde variables de entorno y
+         restringirlo explícitamente a:
+           https://furgo.mx,https://www.furgo.mx,https://app.furgo.mx
+       - Mantener `allow_credentials=True`, métodos y encabezados necesarios
+         (`Authorization`, `Content-Type`, `X-Organizacion-Id`, `X-Sucursal-Id`,
+         `X-Usuario-Activo`, `X-Rol-Activo`).
+
+  3.2. Credenciales Maestras de Super Admin (`backend/routers/superadmin.py` y `frontend/superadmin.html`)
+       - Definir en variables de entorno del proveedor cloud:
+           SUPERADMIN_EMAIL
+           SUPERADMIN_PASSWORD
+         (sobrescribiendo los valores de desarrollo por defecto).
+       - Retirar los atributos `value="..."` precargados en `frontend/superadmin.html`
+         (líneas del formulario `#form-sa-login`) y la leyenda de credenciales por
+         defecto antes de exponer públicamente `/superadmin.html`.
+
+  3.3. Configuración de URL de API en Frontend (`frontend/js/core/ApiClient.js`)
+       - `ApiClient` ya soporta `window.API_BASE_URL`.
+       - Cuando `frontend/` se sirva desde `https://app.furgo.mx` separado del
+         backend (`https://api.furgo.mx`), inyectar en `frontend/index.html` y
+         `frontend/superadmin.html` (antes de cargar los scripts de la app):
+           <script>window.API_BASE_URL = 'https://api.furgo.mx/api';</script>
+       - Alternativa sin cambios en HTML: configurar un rewrite/proxy en Vercel
+         (`vercel.json`) para reenviar `/api/:path*` hacia
+         `https://api.furgo.mx/api/:path*`.
+
+  3.4. Variables de Entorno sin `backend/.env`
+       - `backend/.env` está excluido en `.gitignore` y nunca debe subirse a Git.
+       - `backend/core/database.py` y `backend/core/security.py` leen variables con
+         `os.getenv(...)`, por lo que funcionarán de forma nativa con las
+         variables inyectadas por Render o Railway.
+
+--------------------------------------------------------------------------------
+4. PASO 1 — BASE DE DATOS Y SEGURIDAD EN SUPABASE
+--------------------------------------------------------------------------------
+  1. Verificar el esquema completo en el proyecto Supabase de producción
+     (`pet-grooming-saas-prod`):
+       - organizaciones, sucursales, usuarios_crm, clientes, mascotas, citas,
+         caja, inventario, servicios_catalogo, agenda_plantilla_semanal,
+         agenda_excepciones, bitacora_auditoria.
+  2. Activar Row Level Security (RLS) en todas las tablas operativas y
+     multi-tenant, asegurando políticas de aislamiento estricto por
+     `organizacion_id` y `sucursal_id`.
+  3. Usar la clave `service_role` (o `sb_secret_...`, ya soportada por
+     `SupabaseClientManager` en `backend/core/database.py`) exclusivamente en
+     el backend, jamás en el frontend.
+  4. Habilitar respaldos automáticos diarios (Point-in-Time Recovery / Daily
+     Backups) en Supabase y probar una restauración en un proyecto staging.
+  5. Verificar índices en columnas de consulta frecuente:
+       - `organizaciones(email_propietario)`
+       - `citas(organizacion_id, sucursal_id, fecha_hora)`
+       - `clientes(organizacion_id, telefono)`
+       - `mascotas(organizacion_id, cliente_id)`
+       - `bitacora_auditoria(organizacion_id, created_at)`
+
+--------------------------------------------------------------------------------
+5. PASO 2 — DESPLIEGUE DEL BACKEND FASTAPI (RENDER O RAILWAY)
+--------------------------------------------------------------------------------
+  1. Crear un nuevo Web Service conectado al repositorio GitHub
+     `elgranjuy-dev/pet-grooming-saas` (rama `main`).
+  2. Configuración del servicio:
+       - Runtime:        Python 3.12
+       - Root Directory: `/` (raíz del repositorio, para preservar imports `backend.*`)
+       - Build Command:  `pip install -r backend/requirements.txt`
+       - Start Command:  `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
+       - Health Check:   `/api/health`
+  3. Variables de entorno obligatorias en el panel de Render / Railway:
+       - `SUPABASE_URL`          = https://<proyecto>.supabase.co
+       - `SUPABASE_KEY`          = <clave service_role o sb_secret_ de producción>
+       - `JWT_SECRET_KEY`        = <clave aleatoria de 64 caracteres hex>
+       - `SUPERADMIN_EMAIL`      = <correo maestro de producción>
+       - `SUPERADMIN_PASSWORD`   = <contraseña maestra robusta de producción>
+       - `ALLOWED_ORIGINS`       = https://furgo.mx,https://www.furgo.mx,https://app.furgo.mx
+       - `PYTHON_VERSION`        = 3.12.7
+  4. Verificar despliegue consultando:
+       curl -i https://api.furgo.mx/api/health
+     Respuesta esperada HTTP 200:
+       {"status":"ok","version":"0.5.0","service":"furgo-mx-backend"}
+
+--------------------------------------------------------------------------------
+6. PASO 3 — DESPLIEGUE DEL FRONTEND CRM Y LANDING PAGE (VERCEL / CLOUDFLARE)
+--------------------------------------------------------------------------------
+  6.1. CRM Operativo (`app.furgo.mx`)
+       - Crear proyecto en Vercel (o Cloudflare Pages) conectado al mismo repo.
+       - Root Directory: `frontend`
+       - Framework Preset: Other (sitio estático HTML/CSS/JS modular)
+       - Build Command: vacío (no requiere compilación)
+       - Output Directory: `.`
+       - Configurar dominio personalizado: `app.furgo.mx`
+       - Configurar encabezados de seguridad (CSP, X-Frame-Options,
+         X-Content-Type-Options, Referrer-Policy) y política de caché adecuada.
+
+  6.2. Landing Page Comercial (`furgo.mx` y `www.furgo.mx`)
+       - Crear segundo proyecto estático independiente en Vercel / Cloudflare Pages.
+       - Root Directory: `landing`
+       - Build Command: vacío
+       - Output Directory: `.`
+       - Configurar dominios personalizados: `furgo.mx` (apex) y `www.furgo.mx`
+         (redirección 301 hacia `https://furgo.mx`).
+       - Actualizar los enlaces CTA de la landing para apuntar a `https://app.furgo.mx`.
+
+--------------------------------------------------------------------------------
+7. PASO 4 — CONFIGURACIÓN DE DNS, SSL/TLS Y CORREO CORPORATIVO
+--------------------------------------------------------------------------------
+  7.1. Registros DNS principales
+       - `A` o `ALIAS/ANAME`  `furgo.mx`      -> IP/destino de Vercel o Cloudflare Pages (Landing)
+       - `CNAME`              `www.furgo.mx`  -> destino de Landing (redirigir a raíz)
+       - `CNAME`              `app.furgo.mx`  -> destino de Vercel o Cloudflare Pages (Frontend CRM)
+       - `CNAME`              `api.furgo.mx`  -> hostname de Render o Railway (Backend FastAPI)
+
+  7.2. Certificados SSL / HTTPS
+       - Activar emisión automática de certificados TLS (Let's Encrypt / Edge SSL)
+         en `furgo.mx`, `www.furgo.mx`, `app.furgo.mx` y `api.furgo.mx`.
+       - Forzar redirección automática HTTP -> HTTPS y habilitar HSTS.
+
+  7.3. Entregabilidad de Correo Transaccional (`hola@furgo.mx`)
+       - Configurar registros `SPF`, `DKIM` y `DMARC` en DNS conforme al
+         proveedor transaccional elegido (Resend o SendGrid).
+
+--------------------------------------------------------------------------------
+8. PASO 5 — VALIDACIÓN POST-DESPLIEGUE (CHECKLIST DE PRODUCCIÓN)
+--------------------------------------------------------------------------------
+  [ ] GET https://api.furgo.mx/api/health devuelve HTTP 200 con status "ok".
+  [ ] https://furgo.mx carga la landing page con certificado SSL válido y sin
+      errores en consola.
+  [ ] https://app.furgo.mx carga el panel operativo y se comunica con
+      https://api.furgo.mx/api sin errores CORS.
+  [ ] POST /api/saas/login emite JWT HS256 válido y permite acceso con contexto
+      multi-tenant (`organizacion_id`, `sucursal_id`).
+  [ ] Login con PIN, Dashboard, Agenda y Turnos, Clientes/Mascotas, Inventario,
+      Caja y Configuración operan correctamente contra Supabase producción.
+  [ ] Consola Super Admin (`https://app.furgo.mx/superadmin.html`) autentica
+      únicamente con las credenciales de producción (sin valores por defecto).
+  [ ] Kill-Switch (estado `Suspendida`) bloquea correctamente el acceso de un
+      tenant de prueba con HTTP 403.
+  [ ] Pruebas de aislamiento: un tenant A no puede leer ni modificar registros
+      del tenant B.
+  [ ] Respaldos automáticos de Supabase activos y alertas de caída configuradas
+      (ej. UptimeRobot / Better Stack monitoreando `/api/health` cada 5 min).
+
+--------------------------------------------------------------------------------
+9. PLAN DE ROLLBACK Y CONTINUIDAD OPERATIVA
+--------------------------------------------------------------------------------
+  1. Backend (Render / Railway): conservar historial de despliegues para
+     revertir en 1 clic al último release estable en caso de regresión.
+  2. Frontend y Landing (Vercel / Cloudflare Pages): cada commit genera un
+     despliegue inmutable con rollback instantáneo al deployment anterior.
+  3. Base de Datos (Supabase): antes de cualquier migración SQL destructiva,
+     generar un respaldo manual (snapshot / `pg_dump`) y validar la migración
+     primero en ambiente staging.
+  4. Mantenimiento local: `iniciar_local.sh` (puerto 8001) permanece intacto
+     para desarrollo y pruebas locales sin afectar el entorno productivo.
+
+================================================================================
+Fin del documento.
+================================================================================
