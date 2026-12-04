@@ -2,6 +2,18 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.6.0] - 2026-12-04 - Registro Público Self-Service Transaccional (Tarea 3.2)
+
+### Added
+- `backend/services/registro.py` y `backend/schemas/saas.py`: Servicio POO `RegistroSelfService` y esquema Pydantic `SaasRegistroRequest` con validación estricta de nombre, subdominio DNS reservado/único, correo, contraseña (>=8 caracteres), PIN de 4 dígitos y consentimiento legal obligatorio (`acepta_legales: true`).
+- `backend/routers/saas.py`: Endpoints públicos `GET /api/saas/registro/disponibilidad` (verificación en tiempo real de subdominio y correo con sugerencia automática y rate limit de 30 req/min sin filtrar otros tenants) y `POST /api/saas/registro` (`HTTP 201 Created`, rate limit anti-spam de 3/min y 10/h por IP) que aprovisiona en una sola operación transaccional con rollback automático: organización con hash **PBKDF2-HMAC-SHA256 (600,000 iteraciones)** y `acepto_terminos_en` / `version_terminos`, `Sucursal Matriz`, usuario `Dueño` con PIN, `agenda_config`, `agenda_plantilla_semanal` (7 días), `servicios_catalogo` (3 servicios semilla), `suscripciones` y registro `REGISTRO_SELF_SERVICE` en `bitacora_auditoria`, emitiendo JWT operativo inmediato.
+- `backend/tests/test_registro_self_service.py`: Suite automatizada de 8 pruebas validando disponibilidad en vivo, alta *end-to-end* (<10s) en Freemium (con AdSense activo) y Pro anual (sin anuncios), conflictos HTTP `409` (`SUBDOMAIN_UNAVAILABLE` / `EMAIL_ALREADY_REGISTERED`), validaciones HTTP `422`, rollback transaccional ante fallo en sucursal, respaldo si migración `002` aún no aplica y rate limiting anti-spam HTTP `429`.
+
+### Changed
+- `landing/js/registro.js`, `landing/registro.html` y `landing/css/styles.css`: Conexión en vivo al backend transaccional (`/api/saas/registro/disponibilidad` con verificación *debounced* y sugerencia clicable, soporte `?billing=anual|mensual`, manejo estructurado de errores `409`/`422`/`429` y *auto-login* 1-Click hacia `/` guardando sesión JWT y perfiles para operar de inmediato).
+- `backend/main.py`: Actualización de versión de API y `/api/health` a `0.6.0`.
+- `README.md`, `docs/MANUAL_PLATAFORMA.md` y `docs/SEGURIDAD_CUMPLIMIENTO.md`: Sincronización documental a `v0.6.0` (46/46 pruebas automatizadas).
+
 ## [v0.5.5] - 2026-12-01 - Blindaje Integral de Ciberseguridad (OWASP Top 10 / NIST SP 800-63B / ISO 27001)
 
 ### Added

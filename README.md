@@ -10,4 +10,4 @@ Plataforma CRM SaaS multi-sucursal para la gestión integral de peluquerías can
 
 ## Versión Actual
 
-- `v0.5.5` - Plataforma multi-tenant furgo.mx endurecida bajo OWASP Top 10, NIST SP 800-63B e ISO 27001 (JWT criptográfico Super Admin, PBKDF2-HMAC-SHA256 600k iteraciones, rate limiting anti-fuerza bruta, CORS/headers OWASP, anti-XSS y migración RLS), sitio web comercial Blue Heeler con `/registro` y legales (Tarea 3.1B), catálogo dinámico de planes/add-ons (Tarea 3.1), Google AdSense Freemium (Tarea 2.4), RBAC (Tarea 2.2) y cuotas (Tarea 2.3). Consulta [CHANGELOG.md](./CHANGELOG.md) para el historial completo de versiones.
+- `v0.6.0` - Registro público *self-service* transaccional (`POST /api/saas/registro`, verificación en vivo de subdominio, rollback automático, consentimiento legal LFPDPPP y auto-login 1-Click al CRM — Tarea 3.2), construido sobre el blindaje OWASP / NIST / ISO 27001 (`v0.5.5`), sitio web comercial Blue Heeler (`v0.5.4`), catálogo dinámico de planes/add-ons (`v0.5.3`), Google AdSense Freemium (`v0.5.2`), RBAC (`v0.5.1`) y cuotas (`v0.5.0`). Consulta [CHANGELOG.md](./CHANGELOG.md) para el historial completo de versiones.

@@ -1,8 +1,8 @@
 # Manual Funcional, Operativo y de Seguridad — furgo.mx
 
-**Versión de la plataforma:** `v0.5.5`
-**Fecha de actualización:** 1 de diciembre de 2026
-**Alcance:** Panel Operativo CRM Multi-Sucursal, Consola Maestra Super Admin, Motor de Cuotas y Catálogo Dinámico de Planes/Add-ons, Google AdSense Freemium, Sitio Web Comercial (`/landing`, `/registro`, `/privacidad`, `/terminos`) y Blindaje de Ciberseguridad (OWASP / NIST / ISO 27001 / PCI-DSS).
+**Versión de la plataforma:** `v0.6.0`
+**Fecha de actualización:** 4 de diciembre de 2026
+**Alcance:** Panel Operativo CRM Multi-Sucursal, Consola Maestra Super Admin, Motor de Cuotas y Catálogo Dinámico de Planes/Add-ons, Google AdSense Freemium, Sitio Web Comercial (`/landing`, `/registro`, `/privacidad`, `/terminos`), Registro Público *Self-Service* Transaccional (`POST /api/saas/registro`) y Blindaje de Ciberseguridad (OWASP / NIST / ISO 27001 / PCI-DSS).
 
 ---
 
@@ -173,36 +173,41 @@ Protegida al 100% mediante **JWT criptográfico exclusivo (`type: "superadmin"`,
 
 ---
 
-## 8. Sitio Web Comercial, Espacios para Diseños, `/registro` y Legales (`v0.5.4` / Tarea 3.1B)
+## 8. Sitio Web Comercial, Registro Self-Service Transaccional y Legales (`v0.5.4` – `v0.6.0`)
 
 Servido en `/landing/` (y con atajos limpios `/registro`, `/privacidad` y `/terminos`):
 
-- **Diseño Blue Heeler × Editorial (`landing/index.html`):** Test Drive interactivo con nombre de estética personalizado, calculadora ROI, configurador de **4 planes** (`Freemium`, `Básico`, `Pro`, `Enterprise`) y bloque de **Add-ons** hidratados en vivo desde `GET /api/saas/planes`.
+- **Diseño Blue Heeler × Editorial (`landing/index.html`, base de Tarea `3.1B`, pendiente revisión visual final):** Test Drive interactivo con nombre de estética personalizado, calculadora ROI, configurador de **4 planes** (`Freemium`, `Básico`, `Pro`, `Enterprise`) y bloque de **Add-ons** hidratados en vivo desde `GET /api/saas/planes`.
 - **4 Espacios Reservados para Diseños Propios (`landing/assets/README_DISENOS.md`):** carga automática al colocar archivos en `landing/assets/custom/` (`hero-showcase.webp` 16:9, `crm-preview.webp` 16:10, `mobile-showcase.webp` 4:5 y `registro-visual.webp` 4:3).
-- **Registro Self-Service Integrado (`/registro`):** formulario guiado *mobile-first* con vista previa en vivo de subdominio `*.furgo.mx`, selector de plan y add-ons desde `/api/saas/planes`, medidor de seguridad de contraseña, PIN del dueño y casilla legal obligatoria con marca de tiempo ISO-8601.
+- **Registro Self-Service Transaccional (`/registro` + `POST /api/saas/registro`, Tarea `3.2` / `v0.6.0`):**
+  - Verificación en tiempo real de subdominio y correo (`GET /api/saas/registro/disponibilidad`, con sugerencia clicable si el subdominio está reservado u ocupado y sin filtrar datos de otros tenants).
+  - Aprovisionamiento atómico con rollback automático en caso de error: crea `organizaciones` (hash PBKDF2 600k + `acepto_terminos_en` y `version_terminos`), `Sucursal Matriz`, usuario `Dueño` con PIN, `agenda_config`, `agenda_plantilla_semanal` (7 días), `servicios_catalogo` (3 servicios semilla), `suscripciones` (ciclo mensual o anual) y asiento `REGISTRO_SELF_SERVICE` en `bitacora_auditoria`.
+  - Protección anti-spam (`3/min` y `10/h` por IP con HTTP `429` + `Retry-After`) y **auto-login 1-Click** hacia `/` con JWT operativo activo desde el primer segundo.
 - **Páginas Legales (`/privacidad` y `/terminos`):** Aviso de Privacidad Integral conforme a LFPDPPP (roles Responsable/Encargado, declaración de cookies de Google AdSense en Freemium y derechos ARCO) y Términos y Condiciones SaaS México.
 
 ---
 
-## 9. Ciberseguridad y Cumplimiento (`v0.5.5`)
+## 9. Ciberseguridad y Cumplimiento (`v0.5.5` – `v0.6.0`)
 
 El detalle completo y la matriz auditable se mantienen en `docs/SEGURIDAD_CUMPLIMIENTO.md`. Resumen de controles activos:
 
-- **OWASP A01:** RBAC en servidor fail-closed, aislamiento estricto multi-tenant, JWT criptográfico `SuperAdmin` en todas las rutas administrativas y cierre de fuga de directorio/correos en `/api/contexto-inicial`.
+- **OWASP A01:** RBAC en servidor fail-closed, aislamiento estricto multi-tenant, JWT criptográfico `SuperAdmin` en todas las rutas administrativas y cierre de fuga de directorio/correos en `/api/contexto-inicial` y `/api/saas/registro/disponibilidad`.
 - **NIST SP 800-63B / OWASP A02:** PBKDF2-HMAC-SHA256 (600,000 iteraciones + salt aleatorio de 16 bytes), comparación `hmac.compare_digest` y actualización transparente de hashes heredados.
 - **OWASP A03:** consultas parametrizadas vía SDK Supabase, validación Pydantic y sanitización central `escapeHtml()` en vistas frontend.
 - **OWASP A05:** CORS por lista blanca (`CORS_ALLOWED_ORIGINS`) y cabeceras defensivas (`CSP`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`).
-- **OWASP A07:** rate limiting en ventana deslizante (`SlidingWindowRateLimiter`, HTTP `429` + `Retry-After`) y respuestas 401 uniformes anti-enumeración.
-- **PCI-DSS (SAQ-A) e ISO 27001 / LFPDPPP:** cero almacenamiento de tarjetas en backend/BD, migración SQL de Row Level Security (`002_rls_multitenant_iso27001.sql`) y trazabilidad de consentimiento electrónico.
+- **OWASP A07:** rate limiting en ventana deslizante (`SlidingWindowRateLimiter`, HTTP `429` + `Retry-After`) en todos los endpoints de login y registro público, más respuestas 401 uniformes anti-enumeración.
+- **PCI-DSS (SAQ-A) e ISO 27001 / LFPDPPP:** cero almacenamiento de tarjetas en backend/BD, migración SQL de Row Level Security (`002_rls_multitenant_iso27001.sql`) y trazabilidad de consentimiento electrónico (`acepto_terminos_en` / `version_terminos`).
 
 ---
 
-## 10. Referencia Rápida de Endpoints de la API (`v0.5.5`)
+## 10. Referencia Rápida de Endpoints de la API (`v0.6.0`)
 
 | Grupo | Método y Ruta | Protección | Descripción |
 | :--- | :--- | :---: | :--- |
-| **Salud** | `GET /api/health` | Público | Verifica estado operativo y versión (`0.5.5`). |
+| **Salud** | `GET /api/health` | Público | Verifica estado operativo y versión (`0.6.0`). |
 | **Web Comercial** | `GET /landing/`, `/registro`, `/privacidad`, `/terminos` | Público | Sitio comercial, registro *self-service* y textos legales. |
+| **Registro Self-Service** | `GET /api/saas/registro/disponibilidad` | Rate Limit (30/min) | Valida disponibilidad de subdominio y correo en vivo sin exponer otros tenants. |
+| **Registro Self-Service** | `POST /api/saas/registro` | Rate Limit (3/min · 10/h) | Aprovisiona organización, sucursal matriz, Dueño, agenda, servicios y suscripción con rollback y JWT inmediato. |
 | **Catálogo SaaS** | `GET /api/saas/planes` | Público | Catálogo en vivo de planes y add-ons desde Supabase (o fallback referencial). |
 | **Catálogo SaaS** | `GET /api/saas/suscripcion` | JWT Sesión | Suscripción vigente y add-ons contratados de la organización. |
 | **Autenticación** | `GET /api/contexto-inicial` | Público | Branding mínimo del subdominio consultado (sin correos ni otros tenants). |
@@ -228,9 +233,9 @@ El detalle completo y la matriz auditable se mantienen en `docs/SEGURIDAD_CUMPLI
 | `v0.5.1` | Blindaje RBAC en backend, tokens temporales de Impersonate y aprobaciones remotas OTP (Tarea `2.2`). | Completado |
 | `v0.5.2` | Google AdSense exclusivo en Plan Freemium (medidas oficiales), filtros Super Admin y `+ Freemium Demo` (Tarea `2.4`). | Completado |
 | `v0.5.3` | Catálogo dinámico editable de planes, suscripciones y add-ons + Migración SQL `001` (Tarea `3.1`). | Completado |
-| `v0.5.4` | Sitio web comercial Blue Heeler, 4 slots para diseños propios, `/registro`, `/privacidad` y `/terminos` (Tarea `3.1B`). | Completado |
-| **`v0.5.5`** *(Actual)* | **Blindaje integral de ciberseguridad OWASP / NIST / ISO 27001 + Migración SQL `002` RLS (38/38 pruebas).** | **Completado** |
-| `v0.6.0` *(Siguiente)* | Registro público *self-service* transaccional (`POST /api/saas/registro`, validación de disponibilidad y consentimiento legal — Tarea `3.2`). | Pendiente |
-| `v0.7.0` | Pasarela de pagos recurrentes (Stripe México / Mercado Pago) + webhooks firmados (Tarea `3.3`). | Pendiente |
+| `v0.5.4` | Base de sitio web comercial Blue Heeler, 4 slots para diseños propios, `/registro`, `/privacidad` y `/terminos` (Tarea `3.1B`). | En revisión |
+| `v0.5.5` | Blindaje integral de ciberseguridad OWASP / NIST / ISO 27001 + Migración SQL `002` RLS (38/38 pruebas). | Completado |
+| **`v0.6.0`** *(Actual)* | **Registro público *self-service* transaccional (`POST /api/saas/registro`, disponibilidad en vivo, rollback y auto-login — Tarea `3.2`, 46/46 pruebas).** | **Completado** |
+| `v0.7.0` *(Siguiente)* | Pasarela de pagos recurrentes (Stripe México / Mercado Pago) + webhooks firmados (Tarea `3.3`). | Pendiente |
 | `v0.9.0` | Despliegue cloud en producción (`furgo.mx` en Vercel + FastAPI en Render/Railway + Supabase RLS — Tareas `4.1`–`4.3`). | Pendiente |
 | `v1.0.0` | Aprobación Google AdSense, piloto beta con 5–10 estéticas reales y lanzamiento comercial (Tareas `4.4` y Fase 5). | Pendiente |
