@@ -369,7 +369,7 @@
               <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/80">
                   <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                    <span>Ingresos de Sucursal</span>
+                    <span id="kpi-ingresos-label">Ingresos de Sucursal</span>
                     <i class="fa-solid fa-sack-dollar text-emerald-600 text-sm"></i>
                   </div>
                   <p id="kpi-ingresos-totales" class="text-xl font-extrabold text-slate-900 mt-1">$0.00</p>
@@ -2345,7 +2345,140 @@
     </div>
   </div>
 
+  <!-- =====================================================================
+       BOTÓN FLOTANTE ARRASTRABLE DE NOTAS DEL DÍA (ESQUINA INFERIOR DERECHA)
+  ====================================================================== -->
+  <button id="fab-notas-dia" type="button"
+    title="Notas del Día (haz clic para abrir en pantalla completa o arrastra para mover)"
+    class="hidden fixed right-5 bottom-5 z-40 h-12 px-4 rounded-full bg-slate-900 hover:bg-indigo-600 text-white shadow-xl shadow-slate-900/30 border border-white/15 flex items-center gap-2 cursor-grab active:cursor-grabbing select-none touch-none transition-colors">
+    <i class="fa-solid fa-note-sticky text-amber-300 text-sm"></i>
+    <span class="text-xs font-extrabold tracking-wide">Notas</span>
+    <span id="fab-notas-badge" class="hidden min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black flex items-center justify-center">0</span>
+  </button>
+
+  <!-- =====================================================================
+       MODAL PANTALLA COMPLETA: NOTAS DEL DÍA (PERSONALES VS PÚBLICAS)
+  ====================================================================== -->
+  <div id="modal-notas-dia" class="hidden fixed inset-0 z-50 bg-slate-100 flex flex-col">
+    <!-- Cabecera superior -->
+    <header class="bg-slate-900 text-white px-4 md:px-6 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/30 text-amber-300 flex items-center justify-center">
+          <i class="fa-solid fa-note-sticky text-base"></i>
+        </div>
+        <div>
+          <h2 class="text-sm md:text-base font-extrabold leading-tight">Cuaderno de Notas del Día</h2>
+          <p class="text-[11px] text-slate-300">Alterna entre notas personales privadas y notas públicas permanentes visibles por perfil.</p>
+        </div>
+      </div>
+
+      <!-- Switch Personal vs Pública -->
+      <div class="inline-flex items-center p-1 rounded-xl bg-white/10 border border-white/10 gap-1" role="tablist" aria-label="Tipo de notas">
+        <button id="notas-switch-personal" type="button" role="tab"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer bg-slate-900 text-white shadow-sm">
+          <i class="fa-solid fa-user-lock"></i>
+          <span>Personales</span>
+          <span id="notas-count-personal" class="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-extrabold">0</span>
+        </button>
+        <button id="notas-switch-publica" type="button" role="tab"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+          <i class="fa-solid fa-globe"></i>
+          <span>Públicas</span>
+          <span id="notas-count-publica" class="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-extrabold">0</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input id="notas-fecha-input" type="date"
+          class="rounded-xl bg-slate-800 border border-slate-700 text-white text-xs font-semibold px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <button id="btn-cerrar-modal-notas" type="button" title="Cerrar (Esc)"
+          class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+          <span class="hidden sm:inline">Cerrar</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Cuerpo en pantalla completa (Editor amplio a la izquierda + Registro de notas a la derecha) -->
+    <div class="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+      <!-- Editor de escritura -->
+      <section class="lg:col-span-6 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-5 md:p-7 flex flex-col overflow-y-auto">
+        <form id="form-nueva-nota-dia" class="flex-1 flex flex-col gap-4">
+          <div id="notas-aviso-privacidad" class="rounded-xl bg-slate-100 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex items-center gap-2">
+            <i class="fa-solid fa-user-lock text-slate-600"></i>
+            <span><strong>Nota Personal (Privada):</strong> Nadie más en la estética puede verla. Puedes editarla o eliminarla cuando quieras.</span>
+          </div>
+
+          <div id="notas-aviso-inmutable" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+            <i class="fa-solid fa-lock text-amber-600"></i>
+            <span><strong>Nota Pública (Permanente):</strong> Quedará registrada de forma permanente y <strong>no podrá editarse ni eliminarse</strong> después de guardar.</span>
+          </div>
+
+          <!-- Selector de perfiles visibles (solo cuando el switch está en Públicas) -->
+          <div id="notas-perfiles-selector" class="hidden rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
+                <i class="fa-solid fa-users-viewfinder mr-1"></i>Perfiles que pueden ver esta nota *
+              </span>
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 cursor-pointer select-none">
+                <input id="notas-check-todos-perfiles" type="checkbox" class="rounded text-indigo-600 focus:ring-indigo-500" />
+                <span>Seleccionar todos</span>
+              </label>
+            </div>
+            <div id="notas-perfiles-grid" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div>
+            <label for="notas-titulo-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Título breve (opcional)
+            </label>
+            <input id="notas-titulo-input" type="text" maxlength="140"
+              placeholder="Ej. Pendiente proveedor de shampoo / Revisar secadora #2..."
+              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div class="flex-1 flex flex-col min-h-[220px]">
+            <label for="notas-contenido-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Escribe tu nota *
+            </label>
+            <textarea id="notas-contenido-input" required maxlength="4000"
+              placeholder="Escribe aquí los detalles importantes del día..."
+              class="flex-1 w-full rounded-2xl border border-slate-300 p-4 text-sm text-slate-800 leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button id="btn-notas-cancelar-edicion" type="button"
+              class="hidden px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer">
+              Cancelar edición
+            </button>
+            <button id="btn-notas-guardar" type="submit"
+              class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+              <i class="fa-solid fa-floppy-disk mr-1.5"></i>Guardar Nota Personal
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Bitácora / Lista de notas del día -->
+      <section class="lg:col-span-6 p-5 md:p-7 flex flex-col overflow-hidden bg-slate-50">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4 shrink-0">
+          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+            Notas registradas en esta fecha
+          </h3>
+          <div class="relative w-full sm:w-64">
+            <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-3 top-2.5 pointer-events-none"></i>
+            <input id="notas-busqueda-input" type="search" autocomplete="off"
+              placeholder="Filtrar notas por texto o autor..."
+              class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+        </div>
+
+        <div id="notas-lista-container" class="flex-1 overflow-y-auto space-y-3 pr-1"></div>
+      </section>
+    </div>
+  </div>
+
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.15"></script>
+  <script type="module" src="./js/App.js?v=0.9.16"></script>
 </body>
 </html>

@@ -116,8 +116,17 @@ export class DashboardView {
       if (el) el.textContent = val;
     };
 
-    setText('kpi-ingresos-totales', this.formatCurrency(kpis.ingresos_totales));
-    setText('kpi-ingresos-hoy', `Hoy: ${this.formatCurrency(kpis.ingresos_hoy)}`);
+    const soloDia = Boolean(kpis.solo_dia_actual || kpis.ingresos_totales === null);
+    const labelIngresosEl = document.getElementById('kpi-ingresos-label');
+    if (soloDia) {
+      if (labelIngresosEl) labelIngresosEl.textContent = 'Ingresos de Hoy (Corte del Día)';
+      setText('kpi-ingresos-totales', this.formatCurrency(kpis.ingresos_hoy));
+      setText('kpi-ingresos-hoy', 'Histórico acumulado restringido por perfil');
+    } else {
+      if (labelIngresosEl) labelIngresosEl.textContent = 'Ingresos de Sucursal';
+      setText('kpi-ingresos-totales', this.formatCurrency(kpis.ingresos_totales));
+      setText('kpi-ingresos-hoy', `Hoy: ${this.formatCurrency(kpis.ingresos_hoy)}`);
+    }
     setText('kpi-citas-hoy', String(kpis.citas_hoy ?? 0));
 
     const compHoy = kpis.citas_hoy_completadas ?? 0;
@@ -149,7 +158,12 @@ export class DashboardView {
       totalBadge.textContent = `${n} ${n === 1 ? 'oportunidad' : 'oportunidades'}`;
     }
     if (ingresoBadge) {
-      ingresoBadge.textContent = `Est. ${this.formatCurrency(resumen.ingreso_estimado_mxn || 0)}`;
+      if (resumen.ingreso_estimado_mxn === null || resumen.ingreso_estimado_mxn === undefined) {
+        ingresoBadge.classList.add('hidden');
+      } else {
+        ingresoBadge.classList.remove('hidden');
+        ingresoBadge.textContent = `Est. ${this.formatCurrency(resumen.ingreso_estimado_mxn || 0)}`;
+      }
     }
 
     const countsMap = {

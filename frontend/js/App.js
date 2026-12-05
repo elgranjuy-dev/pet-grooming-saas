@@ -6,14 +6,15 @@
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
 import { ApiClient } from './core/ApiClient.js?v=0.9.9';
-import { SessionManager } from './core/SessionManager.js?v=0.9.9';
+import { SessionManager } from './core/SessionManager.js?v=0.9.10';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.11';
 import { AdSenseManager } from './core/AdSenseManager.js?v=1.0.1';
-import { DashboardView } from './views/DashboardView.js?v=0.9.7';
+import { NotasDelDiaManager } from './core/NotasDelDiaManager.js?v=1.0.0';
+import { DashboardView } from './views/DashboardView.js?v=0.9.8';
 import { AgendaView } from './views/AgendaView.js?v=0.9.8';
 import { ClientesView } from './views/ClientesView.js?v=0.9.10';
-import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.5';
+import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.6';
 import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.9';
 
 export class App {
@@ -30,6 +31,7 @@ export class App {
     this.adSense = new AdSenseManager(this.api, this.session, () => {
       this.upgradeModal.openResumenCuotas();
     });
+    this.notas = new NotasDelDiaManager(this.api, this.session, notifyBound);
 
     this.widgets = new WidgetManager(notifyBound);
     this.views = {
@@ -54,6 +56,7 @@ export class App {
   async init() {
     this.widgets.init();
     this.upgradeModal.init();
+    this.notas.init();
     this.views.dashboard.init();
     this.views.agenda.init();
     this.views.clientes.init();
@@ -138,6 +141,7 @@ export class App {
   async mostrarPantallaLogin() {
     this.detenerPollingAutorizaciones();
     this.adSense.hideAndCleanup();
+    this.notas.mostrarFab(false);
     this._superAdminBypassSuspended = false;
     document.title = 'furgo.mx — Panel Operativo Multi-Sucursal';
     document.getElementById('impersonate-banner')?.classList.add('hidden');
@@ -196,6 +200,7 @@ export class App {
 
   mostrarPantallaBloqueadaPorPago(session) {
     this.adSense.hideAndCleanup();
+    this.notas.mostrarFab(false);
     const orgNombre = session.organizacion_nombre || 'Tu Estética';
     const planNombre = session.organizacion_plan || 'Pro';
 
@@ -267,6 +272,7 @@ export class App {
     this.actualizarVisibilidadAutorizaciones();
     // Sincronizar visibilidad de Google AdSense según el plan vigente (exclusivo Freemium)
     this.adSense.syncWithSession({ forceRefresh: true });
+    this.notas.mostrarFab(true);
 
     const allowedTabs = this.session.aplicarPermisosVisuales();
     const targetTab = allowedTabs.includes(this.activeTab)

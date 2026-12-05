@@ -211,17 +211,27 @@ export class InventarioCajaView {
     if (!tbody) return;
 
     try {
-      const data = await this.api.get('/caja');
+      const fecha_local = new Date().toLocaleDateString('sv-SE');
+      const data = await this.api.get('/caja', { fecha_local });
       const movimientos = data.movimientos || [];
+      const soloDia = Boolean(data.solo_dia_actual);
       if (totalEl) {
-        totalEl.textContent = `$${Number(data.total_ingresos || 0).toFixed(2)} MXN`;
+        const prefijo = soloDia ? 'Hoy: ' : '';
+        totalEl.textContent = `${prefijo}$${Number(data.total_ingresos || 0).toFixed(2)} MXN`;
+        totalEl.title = soloDia
+          ? 'Tu perfil muestra únicamente los movimientos del día actual para tu corte de caja.'
+          : 'Total acumulado histórico de caja en la sucursal.';
       }
 
       if (!movimientos.length) {
         tbody.innerHTML = `
           <tr>
             <td colspan="5" class="py-8 text-center text-slate-400 text-sm">
-              No hay movimientos de caja registrados en esta sucursal.
+              ${
+                soloDia
+                  ? 'Aún no hay movimientos registrados el día de hoy en esta sucursal.'
+                  : 'No hay movimientos de caja registrados en esta sucursal.'
+              }
             </td>
           </tr>`;
         return;

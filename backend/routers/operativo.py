@@ -30,6 +30,8 @@ from backend.schemas.operativo import (
     ExcepcionCreate,
     MascotaCreate,
     MatrizPerfilesBatchInput,
+    NotaOperativaCreate,
+    NotaOperativaUpdate,
     PerfilPermisosInput,
     PlantillaDiaUpdate,
     ProductoCreate,
@@ -41,6 +43,7 @@ from backend.schemas.operativo import (
 from backend.services.autorizaciones import AutorizacionesService
 from backend.services.cuotas import QuotaService, normalizar_nombre_plan
 from backend.services.disponibilidad import AvailabilityEngine
+from backend.services.notas import NotasOperativasService
 from backend.services.predicciones import PredictionService
 from backend.services.perfiles_permisos import (
     CATALOGO_PERMISOS,
@@ -306,6 +309,13 @@ def obtener_dashboard(
         else datetime.now().strftime("%Y-%m-%d")
     )
 
+    puede_ver_ingresos_totales = ctx.has_activity("caja_ver_ingresos_totales", "lectura")
+    movimientos_caja_visibles = (
+        movimientos_caja
+        if puede_ver_ingresos_totales
+        else [m for m in movimientos_caja if str(m.get("fecha", "")).startswith(hoy_str)]
+    )
+
     citas_hoy = [
         c for c in citas if str(c.get("fecha_hora", "")).startswith(hoy_str)
     ]
@@ -322,11 +332,15 @@ def obtener_dashboard(
         c for c in citas if str(c.get("estado", "")).lower() == "programada"
     ]
 
-    ingresos_totales = sum(float(m.get("monto") or 0) for m in movimientos_caja)
     ingresos_hoy = sum(
         float(m.get("monto") or 0)
-        for m in movimientos_caja
+        for m in movimientos_caja_visibles
         if str(m.get("fecha", "")).startswith(hoy_str)
+    )
+    ingresos_totales = (
+        round(sum(float(m.get("monto") or 0) for m in movimientos_caja_visibles), 2)
+        if puede_ver_ingresos_totales
+        else None
     )
 
     alertas_stock = [
@@ -335,9 +349,9 @@ def obtener_dashboard(
         if int(p.get("stock") or 0) <= int(p.get("stock_minimo") or 0)
     ]
 
-    # Gráficas agregadas
+    # Gráficas agregadas (si el perfil no ve ingresos totales, solo gráfica de métodos de pago de HOY)
     ingresos_por_metodo: Dict[str, float] = {}
-    for m in movimientos_caja:
+    for m in movimientos_caja_visibles:
         metodo = m.get("metodo_pago") or "Otro"
         ingresos_por_metodo[metodo] = ingresos_por_metodo.get(metodo, 0.0) + float(
             m.get("monto") or 0
@@ -355,9 +369,9 @@ def obtener_dashboard(
         citas_por_estilista[stylist] = citas_por_estilista.get(stylist, 0) + 1
 
     ticket_promedio = (
-        round(ingresos_totales / len(movimientos_caja), 2)
-        if movimientos_caja
-        else 0.0
+        round(ingresos_totales / len(movimientos_caja_visibles), 2)
+        if (puede_ver_ingresos_totales and ingresos_totales is not None and movimientos_caja_visibles)
+        else None
     )
 
     # Predicciones de próximas citas usando el historial completo de la organización
@@ -391,11 +405,15 @@ def obtener_dashboard(
         horizonte_dias=30,
         organizacion_nombre=org_nombre_pred,
     )
+    if not puede_ver_ingresos_totales and isinstance(predicciones_citas.get("resumen"), dict):
+        predicciones_citas["resumen"]["ingreso_estimado_mxn"] = None
 
     return {
         "kpis": {
             "fecha_referencia": hoy_str,
-            "ingresos_totales": round(ingresos_totales, 2),
+            "solo_dia_actual": not puede_ver_ingresos_totales,
+            "puede_ver_ingresos_totales": puede_ver_ingresos_totales,
+            "ingresos_totales": ingresos_totales,
             "ingresos_hoy": round(ingresos_hoy, 2),
             "ticket_promedio": ticket_promedio,
             "citas_totales": len(citas),
@@ -416,7 +434,7 @@ def obtener_dashboard(
         },
         "alertas_stock": alertas_stock,
         "proximas_citas": citas[:10],
-        "ultimos_movimientos_caja": movimientos_caja[:10],
+        "ultimos_movimientos_caja": movimientos_caja_visibles[:10],
         "predicciones_citas": predicciones_citas,
     }
 
@@ -1891,6 +1909,7 @@ def procesar_escaneo(
 # -------------------------------------------------------------------------
 @router.get("/caja")
 def listar_caja(
+    fecha_local: Optional[str] = Query(default=None),
     ctx: SessionContext = Depends(
         require_any_activity([("caja_acceso_modulo", "lectura"), ("caja_corte_turno", "lectura")])
     ),
@@ -1900,6 +1919,17 @@ def listar_caja(
         db, "caja", ctx.organizacion_id, ctx.sucursal_id
     )
     movimientos = caja_repo.get_all(order_by="fecha", desc=True)
+    hoy_str = (
+        fecha_local[:10]
+        if (fecha_local and len(fecha_local) >= 10)
+        else datetime.now().strftime("%Y-%m-%d")
+    )
+    puede_ver_totales = ctx.has_activity("caja_ver_ingresos_totales", "lectura")
+    if not puede_ver_totales:
+        movimientos = [
+            m for m in movimientos if str(m.get("fecha") or "").startswith(hoy_str)
+        ]
+
     total_ingresos = round(
         sum(float(m.get("monto") or 0) for m in movimientos), 2
     )
@@ -1908,6 +1938,9 @@ def listar_caja(
         "caja": movimientos,
         "total_ingresos": total_ingresos,
         "total_movimientos": len(movimientos),
+        "solo_dia_actual": not puede_ver_totales,
+        "puede_ver_ingresos_totales": puede_ver_totales,
+        "fecha_referencia": hoy_str,
     }
 
 
@@ -3131,4 +3164,105 @@ def resolver_autorizacion_remota(
             else ("Solicitud aprobada. El operador ya puede completar la operación." if es_aprobacion else "Solicitud rechazada.")
         ),
     }
+
+
+# -------------------------------------------------------------------------
+# 10. NOTAS DEL DÍA (PERSONALES PRIVADAS Y PÚBLICAS INMUTABLES POR PERFIL)
+# -------------------------------------------------------------------------
+@router.get("/notas")
+def listar_notas_del_dia(
+    fecha: Optional[str] = Query(default=None, description="Fecha YYYY-MM-DD"),
+    visibilidad: Optional[str] = Query(default="todas", description="todas | personal | publica"),
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Lista las notas del día de la sucursal activa:
+    - Notas personales: visibles únicamente para su autor.
+    - Notas públicas: visibles para el autor y los perfiles autorizados al crearlas.
+    """
+    data = NotasOperativasService.listar_notas(
+        db=db,
+        org_id=ctx.organizacion_id,
+        suc_id=ctx.sucursal_id,
+        usuario_id=ctx.usuario_id,
+        rol=ctx.rol,
+        fecha_nota=fecha,
+        visibilidad=visibilidad,
+    )
+    perfiles = PerfilesPermisosService.obtener_perfiles(db, ctx.organizacion_id)
+    data["perfiles_disponibles"] = [str(p.get("nombre")) for p in perfiles if p.get("nombre")]
+    return data
+
+
+@router.post("/notas", status_code=201)
+def crear_nota_del_dia(
+    payload: NotaOperativaCreate,
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Crea una nota personal (privada y editable) o una nota pública (permanente e inmutable)."""
+    nota = NotasOperativasService.crear_nota(
+        db=db,
+        org_id=ctx.organizacion_id,
+        suc_id=ctx.sucursal_id,
+        usuario_id=ctx.usuario_id,
+        usuario_nombre=ctx.usuario_nombre,
+        rol=ctx.rol,
+        visibilidad=payload.visibilidad,
+        contenido=payload.contenido,
+        titulo=payload.titulo or "",
+        perfiles_visibles=payload.perfiles_visibles,
+        fecha_nota=payload.fecha_nota,
+    )
+    if nota["visibilidad"] == "publica":
+        titulo_nota = nota.get("titulo") or ""
+        sufijo_titulo = f" · {titulo_nota}" if titulo_nota else ""
+        ctx.registrar_auditoria(
+            db=db,
+            sucursal_id=ctx.sucursal_id,
+            accion="CREAR_NOTA_PUBLICA",
+            detalle=(
+                f"Nota pública permanente creada para perfiles [{', '.join(nota['perfiles_visibles'])}]"
+                f"{sufijo_titulo}"
+            ),
+        )
+    return {"nota": nota, "mensaje": "Nota guardada correctamente."}
+
+
+@router.put("/notas/{nota_id}")
+def actualizar_nota_del_dia(
+    nota_id: str,
+    payload: NotaOperativaUpdate,
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Edita únicamente una nota personal propia. Las notas públicas son inmutables (HTTP 403)."""
+    nota = NotasOperativasService.actualizar_nota(
+        db=db,
+        org_id=ctx.organizacion_id,
+        suc_id=ctx.sucursal_id,
+        nota_id=nota_id,
+        usuario_id=ctx.usuario_id,
+        contenido=payload.contenido,
+        titulo=payload.titulo,
+    )
+    return {"nota": nota, "mensaje": "Nota personal actualizada."}
+
+
+@router.delete("/notas/{nota_id}")
+def eliminar_nota_del_dia(
+    nota_id: str,
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Elimina únicamente una nota personal propia. Las notas públicas son permanentes (HTTP 403)."""
+    return NotasOperativasService.eliminar_nota(
+        db=db,
+        org_id=ctx.organizacion_id,
+        suc_id=ctx.sucursal_id,
+        nota_id=nota_id,
+        usuario_id=ctx.usuario_id,
+    )
+
 
