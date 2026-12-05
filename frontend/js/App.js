@@ -147,12 +147,17 @@ export class App {
     try {
       const ctx = await this.session.cargarContextoInicial();
       const tenant = ctx.tenant_detectado;
+      const nombreEl = document.getElementById('login-tenant-nombre');
+      const subEl = document.getElementById('login-tenant-subdominio');
       if (tenant) {
-        const nombreEl = document.getElementById('login-tenant-nombre');
-        const subEl = document.getElementById('login-tenant-subdominio');
         if (nombreEl) nombreEl.textContent = tenant.nombre || 'furgo.mx';
         if (subEl) {
           subEl.textContent = `Acceso al sistema · ${tenant.subdominio || 'portal'}.furgo.mx`;
+        }
+      } else {
+        if (nombreEl) nombreEl.textContent = 'furgo.mx';
+        if (subEl) {
+          subEl.textContent = 'Ingresa tu correo corporativo o usuario y contraseña';
         }
       }
     } catch (_) {
