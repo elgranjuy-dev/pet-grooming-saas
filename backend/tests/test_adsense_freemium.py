@@ -442,7 +442,7 @@ def test_superadmin_contiene_boton_filtros_plan_y_estado() -> None:
 
     assert 'id="btn-sa-toggle-filtros"' in html
     assert 'id="sa-filtros-panel"' in html
-    assert 'id="btn-sa-seed-freemium"' in html
+    assert 'id="btn-sa-seed-freemium"' not in html
     for plan in ("Freemium", "Básico", "Pro", "Enterprise"):
         assert f'data-sa-filter-plan="{plan}"' in html
     assert 'data-sa-filter-estado="Activa"' in html

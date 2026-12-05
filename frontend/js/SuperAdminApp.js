@@ -113,10 +113,6 @@ export class SuperAdminApp {
       this.cargarDashboard();
     });
 
-    document.getElementById('btn-sa-seed-freemium')?.addEventListener('click', async () => {
-      await this.crearFreemiumsDemo();
-    });
-
     document.getElementById('btn-sa-reload-catalogo')?.addEventListener('click', async () => {
       await this.cargarCatalogoPlanes();
       this.notify('Catálogo de planes y add-ons actualizado.', 'info');
@@ -391,28 +387,6 @@ export class SuperAdminApp {
     this.aplicarFiltrosOrganizaciones();
   }
 
-  async crearFreemiumsDemo() {
-    const btn = document.getElementById('btn-sa-seed-freemium');
-    if (btn) btn.disabled = true;
-    try {
-      const res = await this.api.post('/superadmin/seed-freemium-demo', {});
-      this.notify(res.mensaje || 'Estéticas Freemium demo listas.', 'success');
-      await this.cargarDashboard();
-      // Abrir filtros y seleccionar Freemium para encontrarlas al instante
-      const panel = document.getElementById('sa-filtros-panel');
-      const toggleBtn = document.getElementById('btn-sa-toggle-filtros');
-      if (panel) panel.classList.remove('hidden');
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
-      this.filtros.plan = 'Freemium';
-      this.filtros.estado = 'todos';
-      this.aplicarFiltrosOrganizaciones();
-    } catch (err) {
-      this.notify(err.message || 'No se pudieron crear las estéticas Freemium demo.', 'error');
-    } finally {
-      if (btn) btn.disabled = false;
-    }
-  }
-
   renderKpis(kpis) {
     const setText = (id, text) => {
       const el = document.getElementById(id);
@@ -476,8 +450,6 @@ export class SuperAdminApp {
         this.filtros.plan !== 'todos' ||
         this.filtros.estado !== 'todos' ||
         Boolean(this.filtros.busqueda);
-      const esFiltroFreemium =
-        SuperAdminApp.normalizarTexto(this.filtros.plan) === 'freemium';
 
       tbody.innerHTML = `
         <tr>
@@ -488,14 +460,6 @@ export class SuperAdminApp {
                 : 'No hay organizaciones registradas.'
             }</p>
             <div class="flex flex-wrap items-center justify-center gap-2">
-              ${
-                esFiltroFreemium
-                  ? `<button type="button" id="btn-sa-empty-seed-freemium"
-                      class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition cursor-pointer">
-                      <i class="fa-solid fa-flask mr-1"></i>Crear 2 Freemium Demo ahora
-                    </button>`
-                  : ''
-              }
               ${
                 hayFiltros
                   ? `<button type="button" id="btn-sa-empty-clear-filters"
@@ -510,9 +474,6 @@ export class SuperAdminApp {
 
       document.getElementById('btn-sa-empty-clear-filters')?.addEventListener('click', () => {
         this.limpiarFiltrosOrganizaciones();
-      });
-      document.getElementById('btn-sa-empty-seed-freemium')?.addEventListener('click', async () => {
-        await this.crearFreemiumsDemo();
       });
       return;
     }
