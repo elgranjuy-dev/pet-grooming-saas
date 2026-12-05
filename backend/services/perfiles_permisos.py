@@ -198,6 +198,11 @@ MODULOS_MATRIZ: List[Dict[str, Any]] = [
                 "titulo": "Corte de Caja y Arqueo",
                 "subtitulo": "Declarar efectivo al cerrar turno y auditar totales por método",
             },
+            {
+                "key": "caja_ver_ingresos_totales",
+                "titulo": "Ver Ingresos Totales / Históricos",
+                "subtitulo": "Consultar acumulados históricos en Dashboard y Caja (si está bloqueado, solo ve movimientos del día)",
+            },
         ],
     },
     {
@@ -336,6 +341,7 @@ def _derivar_niveles_desde_permisos_booleanos(permisos: Dict[str, Any]) -> Dict[
         "caja_acceso_modulo": nivel_act if p.get("ver_caja") else "sin_acceso",
         "caja_movimientos_manuales": nivel_act if p.get("registrar_caja") else ("lectura" if p.get("ver_caja") else "sin_acceso"),
         "caja_corte_turno": "edicion_total" if es_admin else ("operacion" if p.get("ver_caja") else "sin_acceso"),
+        "caja_ver_ingresos_totales": "edicion_total" if es_admin else "sin_acceso",
         # Config
         "cfg_acceso_modulo": ("edicion_total" if es_admin else "lectura") if p.get("ver_config") else "sin_acceso",
         "cfg_horarios_plantilla": "edicion_total" if p.get("editar_configuracion") else "sin_acceso",

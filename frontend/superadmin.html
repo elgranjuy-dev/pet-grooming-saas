@@ -154,11 +154,6 @@
             <p class="text-[11px] text-slate-500">Monitoreo en tiempo real de todas las estéticas suscritas, cuotas consumidas y estado de servicio.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <button id="btn-sa-seed-freemium" type="button"
-              class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition cursor-pointer"
-              title="Crear estéticas Freemium de ejemplo (2 activas + 1 suspendida) para probar cuotas, filtros y Google AdSense">
-              <i class="fa-solid fa-flask mr-1"></i>+ Freemium Demo
-            </button>
             <button id="btn-sa-ir-onboarding" type="button"
               class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition cursor-pointer">
               <i class="fa-solid fa-plus mr-1"></i>Nuevo Cliente SaaS
@@ -227,7 +222,19 @@
                 <span id="sa-orgs-count" class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold">0 de 0</span>
               </div>
 
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div class="relative flex-1 sm:flex-initial sm:w-64">
+                  <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-3 top-2.5 pointer-events-none"></i>
+                  <input id="sa-filter-search" type="search" autocomplete="off"
+                    placeholder="Buscar cliente, correo, plan o sucursal..."
+                    aria-label="Buscar clientes SaaS"
+                    class="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition" />
+                  <button id="btn-sa-clear-search" type="button" title="Limpiar búsqueda"
+                    class="hidden absolute right-2 top-1.5 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center text-xs cursor-pointer">
+                    <i class="fa-solid fa-xmark"></i>
+                  </button>
+                </div>
+
                 <button id="btn-sa-toggle-filtros" type="button" aria-expanded="false" aria-controls="sa-filtros-panel"
                   class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
                   <i class="fa-solid fa-sliders text-[11px]"></i>
@@ -237,7 +244,7 @@
               </div>
             </div>
 
-            <!-- Panel Desplegable de Filtros (Plan, Estado y Búsqueda) -->
+            <!-- Panel Desplegable de Filtros (Plan y Estado) -->
             <div id="sa-filtros-panel" class="hidden p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar por tipo de plan">
@@ -285,12 +292,6 @@
                     class="sa-filter-estado-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-amber-400">
                     <i class="fa-solid fa-ban text-amber-600 mr-1"></i>Suspendidas <span data-count-estado="Suspendida" class="opacity-75">(0)</span>
                   </button>
-                </div>
-
-                <div class="relative flex-1 min-w-[180px] max-w-xs">
-                  <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-2.5 top-2"></i>
-                  <input id="sa-filter-search" type="text" placeholder="Buscar estética o correo..."
-                    class="w-full pl-7 pr-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
                 </div>
               </div>
             </div>

@@ -1,5 +1,6 @@
+import re
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class PlanCatalogoUpdate(BaseModel):
@@ -41,3 +42,47 @@ class AddonOrganizacionAssign(BaseModel):
     estado: str = Field(default="activo", pattern="^(activo|pausado|agotado|cancelado)$")
     precio_pactado: Optional[float] = Field(default=None, ge=0)
     notas: Optional[str] = Field(default="", max_length=300)
+
+
+class SaasRegistroRequest(BaseModel):
+    """Payload de alta pública self-service en furgo.mx (/registro -> POST /api/saas/registro)."""
+
+    organizacion_nombre: str = Field(..., min_length=2, max_length=100)
+    subdominio: str = Field(..., min_length=3, max_length=42)
+    nombre_propietario: str = Field(..., min_length=2, max_length=100)
+    telefono: str = Field(..., min_length=10, max_length=25)
+    email_propietario: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=8, max_length=128)
+    pin_dueno: str = Field(default="1234", pattern=r"^\d{4}$")
+    plan_codigo: str = Field(default="freemium", min_length=2, max_length=30)
+    plan_nombre: Optional[str] = Field(default=None, max_length=40)
+    ciclo_facturacion: str = Field(default="mensual", pattern="^(mensual|anual)$")
+    addons_interes: List[str] = Field(default_factory=list, max_length=10)
+    acepta_legales: bool = Field(...)
+    acepto_terminos_en: Optional[str] = Field(default=None, max_length=64)
+    version_terminos: str = Field(default="1.0", max_length=20)
+
+    @field_validator("email_propietario")
+    @classmethod
+    def validar_email(cls, v: str) -> str:
+        clean = (v or "").strip().lower()
+        if not re.match(r"^[^\s@]+@[^\s@]+\.[^\s@]{2,}$", clean):
+            raise ValueError("Ingresa un correo electrónico válido.")
+        return clean
+
+    @field_validator("telefono")
+    @classmethod
+    def validar_telefono(cls, v: str) -> str:
+        digits = re.sub(r"\D", "", v or "")
+        if len(digits) < 10:
+            raise ValueError("El número de WhatsApp / teléfono debe contener al menos 10 dígitos.")
+        return (v or "").strip()
+
+    @field_validator("acepta_legales")
+    @classmethod
+    def validar_consentimiento_legal(cls, v: bool) -> bool:
+        if v is not True:
+            raise ValueError(
+                "Debes aceptar el Aviso de Privacidad y los Términos y Condiciones de furgo.mx."
+            )
+        return True

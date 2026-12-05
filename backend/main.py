@@ -16,7 +16,7 @@ from backend.routers import auth, operativo, saas, superadmin
 app = FastAPI(
     title="furgo.mx API",
     description="Backend POO Multi-Tenant, Multi-Sucursal y Consola Super Admin de furgo.mx para gestión de estéticas caninas",
-    version="0.5.5",
+    version="0.6.1",
 )
 
 # CORS restringido por lista blanca (OWASP A05 — nunca wildcard '*' con allow_credentials=True)
@@ -88,7 +88,7 @@ def healthcheck():
     """Endpoint de verificación de estado del servicio."""
     return {
         "status": "ok",
-        "version": "0.5.5",
+        "version": "0.6.1",
         "service": "furgo-mx-backend",
     }
 
