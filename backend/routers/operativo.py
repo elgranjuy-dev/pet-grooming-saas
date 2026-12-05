@@ -41,6 +41,7 @@ from backend.schemas.operativo import (
 from backend.services.autorizaciones import AutorizacionesService
 from backend.services.cuotas import QuotaService, normalizar_nombre_plan
 from backend.services.disponibilidad import AvailabilityEngine
+from backend.services.predicciones import PredictionService
 from backend.services.perfiles_permisos import (
     CATALOGO_PERMISOS,
     MODULOS_MATRIZ,
@@ -359,6 +360,38 @@ def obtener_dashboard(
         else 0.0
     )
 
+    # Predicciones de próximas citas usando el historial completo de la organización
+    citas_org_repo = OrganizationRepository(db, "citas", org_id)
+    try:
+        citas_org = citas_org_repo.get_all(order_by="fecha_hora", desc=True)
+    except Exception:
+        citas_org = citas
+
+    org_nombre_pred = "furgo.mx"
+    try:
+        org_res = (
+            db.table("organizaciones")
+            .select("nombre")
+            .eq("id", org_id)
+            .limit(1)
+            .execute()
+        )
+        if org_res.data and org_res.data[0].get("nombre"):
+            org_nombre_pred = str(org_res.data[0]["nombre"])
+    except Exception:
+        pass
+
+    puede_ver_telefono = ctx.has_activity("cli_acceso_padron_completo", "lectura")
+    predicciones_citas = PredictionService.calcular_predicciones(
+        citas_org=citas_org,
+        mascotas=mascotas,
+        clientes=clientes,
+        fecha_referencia=hoy_str,
+        incluir_telefono_whatsapp=puede_ver_telefono,
+        horizonte_dias=30,
+        organizacion_nombre=org_nombre_pred,
+    )
+
     return {
         "kpis": {
             "fecha_referencia": hoy_str,
@@ -384,6 +417,7 @@ def obtener_dashboard(
         "alertas_stock": alertas_stock,
         "proximas_citas": citas[:10],
         "ultimos_movimientos_caja": movimientos_caja[:10],
+        "predicciones_citas": predicciones_citas,
     }
 
 

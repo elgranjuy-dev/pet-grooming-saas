@@ -406,6 +406,78 @@
             </div>
           </div>
 
+          <!-- Bloque 1B: Predicción Inteligente de Próximas Citas (Retención Proactiva) -->
+          <div class="module-widget lg:col-span-12 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-widget-id="dash-predicciones-citas">
+            <div draggable="true" class="widget-header flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 class="widget-title text-xs font-bold text-slate-800 flex items-center">
+                  <span class="widget-drag-handle w-6 h-6 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-400 hover:text-blue-600 mr-2 inline-flex items-center justify-center transition shrink-0" title="Arrastra desde aquí para mover y ordenar este bloque"><i class="fa-solid fa-grip-vertical text-xs"></i></span><i class="fa-solid fa-wand-magic-sparkles text-indigo-600 mr-1.5"></i>Predicción de Próximas Citas (Clientes por Contactar)
+                </h3>
+                <span id="dash-pred-total-badge" class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-extrabold">0 oportunidades</span>
+                <span id="dash-pred-ingreso-badge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">Est. $0 MXN</span>
+              </div>
+              <div class="widget-actions flex items-center gap-1.5 shrink-0 ml-auto">
+                <div class="widget-window-controls flex items-center gap-1 pl-1">
+                  <button type="button" class="widget-minimize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Minimizar / Expandir bloque">
+                    <i class="fa-solid fa-minus text-xs pointer-events-none"></i>
+                  </button>
+                  <button type="button" class="widget-maximize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Maximizar bloque a pantalla completa">
+                    <i class="fa-solid fa-expand text-xs pointer-events-none"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="widget-body pt-3 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar predicciones por urgencia">
+                  <button type="button" data-pred-filter="todas"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-indigo-600 text-white border-indigo-600">
+                    Todas <span data-pred-count="todas" class="opacity-80">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="esta_semana"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-amber-400">
+                    <i class="fa-solid fa-fire text-amber-500 mr-1"></i>Esta semana <span data-pred-count="esta_semana" class="opacity-75">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="vencida"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-rose-400">
+                    <i class="fa-solid fa-clock text-rose-500 mr-1"></i>Atrasadas <span data-pred-count="vencida" class="opacity-75">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="proximos_15"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-blue-400">
+                    Próx. 15 días <span data-pred-count="proximos_15" class="opacity-75">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="regulares"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-emerald-400">
+                    <i class="fa-solid fa-check-double text-emerald-600 mr-1"></i>Solo regulares <span data-pred-count="regulares" class="opacity-75">(0)</span>
+                  </button>
+                </div>
+
+                <div class="relative w-full sm:w-56">
+                  <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-2.5 top-2 pointer-events-none"></i>
+                  <input id="dash-pred-search" type="search" autocomplete="off"
+                    placeholder="Buscar cliente, mascota o servicio..."
+                    class="w-full pl-7 pr-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+              </div>
+
+              <div class="overflow-x-auto max-h-72 overflow-y-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-200 text-[10px] uppercase text-slate-400">
+                      <th class="py-1.5 px-2.5">Cliente / Mascota</th>
+                      <th class="py-1.5 px-2.5">Frecuencia y Patrón</th>
+                      <th class="py-1.5 px-2.5">Última → Estimada</th>
+                      <th class="py-1.5 px-2.5">Servicio Sugerido</th>
+                      <th class="py-1.5 px-2.5 text-right">Contactar / Agendar</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashboard-predicciones-tbody"></tbody>
+                </table>
+              </div>
+              <p id="dash-pred-footnote" class="text-[11px] text-slate-400"></p>
+            </div>
+          </div>
+
           <!-- Bloque 2: Gráfica Ingresos -->
           <div class="module-widget lg:col-span-6 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-widget-id="dash-chart-ingresos">
             <div draggable="true" class="widget-header flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
@@ -2274,6 +2346,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.14"></script>
+  <script type="module" src="./js/App.js?v=0.9.15"></script>
 </body>
 </html>

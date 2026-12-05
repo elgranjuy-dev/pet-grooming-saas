@@ -10,7 +10,7 @@ import { SessionManager } from './core/SessionManager.js?v=0.9.9';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.11';
 import { AdSenseManager } from './core/AdSenseManager.js?v=1.0.1';
-import { DashboardView } from './views/DashboardView.js?v=0.9.6';
+import { DashboardView } from './views/DashboardView.js?v=0.9.7';
 import { AgendaView } from './views/AgendaView.js?v=0.9.8';
 import { ClientesView } from './views/ClientesView.js?v=0.9.10';
 import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.5';
@@ -41,6 +41,7 @@ export class App {
       config: new ConfigPersonalView(this.api, notifyBound),
     };
     this.views.dashboard.setAdManager(this.adSense);
+    this.views.dashboard.setOnNavigateTab((tab) => this.switchTab(tab));
     this.views.agenda.setAdManager(this.adSense);
     this.views.caja = this.views.inventario;
     this.activeTab = 'dashboard';
