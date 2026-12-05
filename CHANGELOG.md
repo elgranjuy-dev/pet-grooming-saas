@@ -2,6 +2,27 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.6.1] - 2026-12-05 - Retención Predictiva, Privacidad Financiera, Corte Ciego con Reconteo y Notas del Día
+
+### Added
+- **Motor Predictivo de Próximas Citas y Retención Proactiva (`backend/services/predicciones.py`, `frontend/js/views/DashboardView.js`, `frontend/index.html`, `backend/tests/test_predicciones.py`):** Servicio POO `PredictionService` que analiza el historial de citas completadas por mascota para estimar cadencia personalizada, fecha probable de siguiente visita y nivel de urgencia (`vencida`, `esta_semana`, `proxima`, `estable`). Integrado en `GET /api/dashboard` (respetando enmascaramiento telefónico RBAC) y widget interactivo arrastrable/minimizable `dash-predicciones-citas` con filtros por estado, búsqueda instantánea, botón **WhatsApp 1-Click**, copia de recordatorio y acceso directo a agendar.
+- **Control de Privacidad Financiera por Perfil (`caja_ver_ingresos_totales`):** Nuevo permiso RBAC en `backend/services/perfiles_permisos.py` (`Dueño` y `Administrador`: `edicion_total`; `Recepcionista`, `Cajero` y `Estilista`: `sin_acceso`). Enforced en servidor en `GET /api/dashboard` (sustituyendo acumulados históricos por métricas exclusivas de hoy) y `GET /api/caja` (restringiendo movimientos visibles al día en curso) con actualización reactiva de tarjetas en `DashboardView.js` e `InventarioCajaView.js`.
+- **Corte de Caja Configurable con Modo `Ciego con Reconteo` por Defecto (`backend/services/corte_config.py`, `backend/scripts/migrations/004_corte_caja_ciego.sql`):** Tres modos configurables desde **Configuración y Personal** (`abierto`, `ciego_reconteo` como valor predeterminado en todas las capas y `ciego_total`), endpoints `GET/PUT /api/caja/corte-config` y `GET /api/caja/resumen-corte-hoy`, y lógica de 2 intentos en `POST /api/checkout`: en `ciego_reconteo`, si hay diferencia en el 1er intento solicita reconteo sin revelar el monto esperado; en el 2º intento notifica al cajero únicamente si existe **faltante** (para corrección/reposición en el momento) mientras conserva cualquier **sobrante** en auditoría confidencial para el Dueño.
+- **Cuaderno Flotante Arrastrable de Notas del Día en Pantalla Completa (`backend/services/notas.py`, `backend/scripts/migrations/003_notas_operativas.sql`, `frontend/js/core/NotasDelDiaManager.js`, `frontend/index.html`):** Botón flotante arrastrable (`#fab-notas-dia`, posición persistente) accesible desde cualquier vista del CRM con modal en pantalla completa (`#modal-notas-dia`), switch entre **Notas Personales** (editables/eliminables por su autor, ocultas a compañeros) y **Notas Públicas Permanentes** (inmutables con selección de perfiles visibles), selector de fecha, **búsqueda instantánea sin acentos + botón `Filtros` dinámico** (rangos `Esta fecha`, `Últimos 7 días`, `Últimos 30 días`, `Todas`; filtro por perfil del autor y `Solo mis notas`) disponible en todos los perfiles, y **supervisión total del `Dueño` en modo solo lectura** sobre todas las notas de la sucursal (incluyendo personales).
+- **Buscador Dinámico Visible de Clientes SaaS en Super Admin (`frontend/superadmin.html`, `frontend/js/SuperAdminApp.js`):** Caja de búsqueda permanente en el encabezado del Directorio de Clientes SaaS con limpieza `×` y tecla `Esc`, filtrando por nombre, correo, plan, estado y sucursales.
+- **Generador Idempotente de Historial de Citas >= 1 Año (`backend/scripts/seed_citas_historicas.py`, `backend/tests/test_seed_citas_historicas.py`):** Script reproducible con 8 arquetipos de frecuencia (estructuradas y aleatorias), caja histórica sincronizada y banderas `--todas`, `--reset` y `--dry-run`.
+- **Guía de Capacitación y Operación Diaria para Clientes (`docs/GUIA_CAPACITACION_CLIENTES.md`):** Manual práctico no técnico por rol (Dueño, Administrador, Recepcionista, Cajero, Estilista) para onboarding de estéticas clientes y soporte comercial.
+- **Suite Automatizada Ampliada (`53/53` pruebas):** Nuevas suites `backend/tests/test_predicciones.py`, `backend/tests/test_seed_citas_historicas.py` y `backend/tests/test_visibilidad_ingresos_y_notas.py`.
+
+### Changed
+- `frontend/superadmin.html` y `frontend/js/SuperAdminApp.js`: Eliminación del botón `+ Freemium Demo` de la interfaz visual de Super Admin (manteniendo la herramienta limpia para operación comercial).
+- `backend/main.py`: Actualización de versión de la API y `/api/health` a `0.6.1`.
+- `README.md`, `docs/MANUAL_PLATAFORMA.md`, `docs/SEGURIDAD_CUMPLIMIENTO.md` y documentación maestra en Google Drive / Proyoh: Sincronización documental integral a `v0.6.1` (53/53 pruebas automatizadas).
+
+### Fixed
+- `backend/routers/auth.py` y `frontend/js/App.js`: Eliminación del respaldo que mostraba el nombre de la primera estética registrada cuando se accede a `/` sin subdominio, garantizando pantalla de inicio neutra (`furgo.mx`).
+- `backend/scripts/seed_citas_historicas.py`: Cambio a `select("*")` en consulta de `mascotas` para compatibilidad con esquemas Supabase que calculan `visitas_acumuladas` dinámicamente.
+
 ## [v0.6.0] - 2026-12-04 - Registro Público Self-Service Transaccional (Tarea 3.2)
 
 ### Added
