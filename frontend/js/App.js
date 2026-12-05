@@ -714,8 +714,8 @@ export class App {
     const btnSubmitCorte = document.getElementById('btn-submit-corte-caja');
 
     this._efectivoVentasHoy = 0;
-    this._corteMostrarEsperados = true;
-    this._corteModoActivo = 'abierto';
+    this._corteMostrarEsperados = false;
+    this._corteModoActivo = 'ciego_reconteo';
     this._corteIntentoActual = 1;
 
     const actualizarDiferenciaCorte = () => {
@@ -792,7 +792,7 @@ export class App {
         try {
           const hoyIso = new Date().toLocaleDateString('sv-SE');
           const resumen = await this.api.get('/caja/resumen-corte-hoy', { fecha_local: hoyIso });
-          this._corteModoActivo = resumen.modo_corte_caja || 'abierto';
+          this._corteModoActivo = resumen.modo_corte_caja || 'ciego_reconteo';
           this._corteMostrarEsperados = Boolean(resumen.mostrar_esperados);
 
           if (this._corteMostrarEsperados) {

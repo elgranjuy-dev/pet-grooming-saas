@@ -185,6 +185,13 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
 
 
 def test_corte_de_caja_abierto_ciego_reconteo_y_ciego_total() -> None:
+    from backend.services.corte_config import CorteCajaConfigService
+
+    fb_prev = CorteCajaConfigService._leer_fallback()
+    if "org-1:suc-1" in fb_prev:
+        fb_prev.pop("org-1:suc-1", None)
+        CorteCajaConfigService._guardar_fallback(fb_prev)
+
     db = _db_base_operativo()
     db.tables.setdefault("asistencias", [])
     hoy = "2026-12-05"
@@ -209,6 +216,15 @@ def test_corte_de_caja_abierto_ciego_reconteo_y_ciego_total() -> None:
         jwt_cajero, _ = SecurityManager.generar_jwt_sesion(
             org_id="org-1", sucursal_id="suc-1", usuario_id="usr-cajero", usuario_nombre="Mateo", rol="Cajero"
         )
+
+        # 0. Por defecto toda sucursal nueva arranca en 'ciego_reconteo' con tolerancia $5
+        r_def = client.get(
+            "/api/caja/corte-config",
+            headers={"Authorization": f"Bearer {jwt_dueno}"},
+        )
+        assert r_def.status_code == 200
+        assert r_def.json()["modo_corte_caja"] == "ciego_reconteo"
+        assert r_def.json()["tolerancia_corte"] == 5.0
 
         # 1. Cajero NO puede cambiar la configuración de corte (HTTP 403)
         r_forb = client.put(
