@@ -2445,7 +2445,7 @@
         <form id="form-nueva-nota-dia" class="flex-1 flex flex-col gap-4">
           <div id="notas-aviso-privacidad" class="rounded-xl bg-slate-100 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex items-center gap-2">
             <i class="fa-solid fa-user-lock text-slate-600"></i>
-            <span><strong>Nota Personal (Privada):</strong> Nadie más en la estética puede verla. Puedes editarla o eliminarla cuando quieras.</span>
+            <span><strong>Nota Personal:</strong> Tus compañeros no pueden verla (solo el <strong>Dueño</strong> tiene vista de supervisión en solo lectura). Solo tú puedes editarla o eliminarla.</span>
           </div>
 
           <div id="notas-aviso-inmutable" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
@@ -2498,17 +2498,89 @@
         </form>
       </section>
 
-      <!-- Bitácora / Lista de notas del día -->
+      <!-- Bitácora / Lista de notas con búsqueda y filtro dinámico -->
       <section class="lg:col-span-6 p-5 md:p-7 flex flex-col overflow-hidden bg-slate-50">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-4 shrink-0">
-          <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-500">
-            Notas registradas en esta fecha
-          </h3>
-          <div class="relative w-full sm:w-64">
-            <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-3 top-2.5 pointer-events-none"></i>
-            <input id="notas-busqueda-input" type="search" autocomplete="off"
-              placeholder="Filtrar notas por texto o autor..."
-              class="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <div class="space-y-3 mb-4 shrink-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <h3 id="notas-lista-titulo" class="text-xs font-extrabold uppercase tracking-wider text-slate-500 truncate">
+                Notas registradas en esta fecha
+              </h3>
+              <span id="notas-resultados-count" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-extrabold shrink-0">0</span>
+            </div>
+
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <div class="relative flex-1 sm:w-64">
+                <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-3 top-2.5 pointer-events-none"></i>
+                <input id="notas-busqueda-input" type="text" autocomplete="off"
+                  placeholder="Buscar por texto, autor, perfil o fecha..."
+                  class="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button id="btn-notas-clear-search" type="button" title="Limpiar búsqueda (Esc)"
+                  class="hidden absolute right-2 top-1.5 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer">
+                  <i class="fa-solid fa-xmark text-[11px]"></i>
+                </button>
+              </div>
+
+              <button id="btn-notas-toggle-filtros" type="button" aria-expanded="false"
+                class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer">
+                <i class="fa-solid fa-sliders text-[11px] text-indigo-600"></i>
+                <span>Filtros</span>
+                <span id="notas-filtros-badge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold flex items-center justify-center">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel colapsable de filtros dinámicos (disponible en todos los perfiles) -->
+          <div id="notas-filtros-panel" class="hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                <i class="fa-regular fa-calendar mr-1 text-indigo-500"></i>Rango de fechas
+              </span>
+              <div class="inline-flex flex-wrap items-center gap-1" role="group" aria-label="Rango de fechas">
+                <button type="button" data-notas-rango="dia"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-indigo-600 text-white shadow-sm">
+                  Esta fecha
+                </button>
+                <button type="button" data-notas-rango="7d"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  Últimos 7 días
+                </button>
+                <button type="button" data-notas-rango="30d"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  Últimos 30 días
+                </button>
+                <button type="button" data-notas-rango="todas"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  Todas
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center pt-2 border-t border-slate-100">
+              <div class="sm:col-span-5">
+                <label for="notas-filter-rol" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Perfil del autor
+                </label>
+                <select id="notas-filter-rol"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="todos">Todos los perfiles</option>
+                </select>
+              </div>
+
+              <div class="sm:col-span-4 pt-3 sm:pt-4">
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                  <input id="notas-filter-solo-mias" type="checkbox" class="rounded text-indigo-600 focus:ring-indigo-500" />
+                  <span>Solo mis notas</span>
+                </label>
+              </div>
+
+              <div class="sm:col-span-3 flex sm:justify-end pt-1 sm:pt-4">
+                <button id="btn-notas-limpiar-filtros" type="button"
+                  class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer">
+                  <i class="fa-solid fa-rotate-left mr-1"></i>Limpiar
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2518,6 +2590,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.17"></script>
+  <script type="module" src="./js/App.js?v=0.9.18"></script>
 </body>
 </html>

@@ -2,8 +2,10 @@
  * NotasDelDiaManager.js
  * Botón flotante y arrastrable (esquina inferior derecha por defecto) accesible desde
  * cualquier pantalla del CRM, con modal en pantalla completa para:
- * - Switch entre Notas Personales (100% privadas del usuario, editables/eliminables)
+ * - Switch entre Notas Personales (privadas frente a compañeros, editables/eliminables por su autor;
+ *   el Dueño cuenta con vista de supervisión en solo lectura sobre todas las notas)
  *   y Notas Públicas (permanentes e inmutables, seleccionando qué perfiles pueden verlas).
+ * - Búsqueda y panel de filtros dinámicos disponibles para todos los perfiles.
  */
 import { escapeHtml } from './sanitize.js?v=1.0.0';
 
@@ -17,6 +19,9 @@ export class NotasDelDiaManager {
 
     this.visibilidad = 'personal'; // 'personal' | 'publica'
     this.fechaActiva = this._hoyLocal();
+    this.rango = 'dia'; // 'dia' | '7d' | '30d' | 'todas'
+    this.filtroRol = 'todos';
+    this.soloMias = false;
     this.notas = [];
     this.perfilesDisponibles = [];
     this.editandoNotaId = null;
@@ -146,6 +151,13 @@ export class NotasDelDiaManager {
     this.fab.addEventListener('pointercancel', endDrag);
   }
 
+  _normalizarTexto(txt) {
+    return String(txt || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+  }
+
   _bindModalEvents() {
     document.getElementById('btn-cerrar-modal-notas')?.addEventListener('click', () => {
       this.cerrarModal();
@@ -153,6 +165,15 @@ export class NotasDelDiaManager {
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && this.modal && !this.modal.classList.contains('hidden')) {
+        const searchInput = document.getElementById('notas-busqueda-input');
+        if (searchInput && document.activeElement === searchInput && searchInput.value) {
+          e.preventDefault();
+          searchInput.value = '';
+          this.busqueda = '';
+          this._sincronizarUIFiltros();
+          this._renderListaNotas();
+          return;
+        }
         this.cerrarModal();
       }
     });
@@ -166,12 +187,77 @@ export class NotasDelDiaManager {
 
     document.getElementById('notas-fecha-input')?.addEventListener('change', (e) => {
       this.fechaActiva = e.target.value || this._hoyLocal();
+      if (this.rango === 'todas') {
+        this.rango = 'dia';
+      }
+      this._sincronizarUIFiltros();
       this.cargarNotas();
     });
 
-    document.getElementById('notas-busqueda-input')?.addEventListener('input', (e) => {
-      this.busqueda = String(e.target.value || '').trim().toLowerCase();
+    const searchInput = document.getElementById('notas-busqueda-input');
+    searchInput?.addEventListener('input', (e) => {
+      this.busqueda = this._normalizarTexto(String(e.target.value || '').trim());
+      this._sincronizarUIFiltros();
       this._renderListaNotas();
+    });
+
+    document.getElementById('btn-notas-clear-search')?.addEventListener('click', () => {
+      if (searchInput) {
+        searchInput.value = '';
+        searchInput.focus();
+      }
+      this.busqueda = '';
+      this._sincronizarUIFiltros();
+      this._renderListaNotas();
+    });
+
+    document.getElementById('btn-notas-toggle-filtros')?.addEventListener('click', () => {
+      const panel = document.getElementById('notas-filtros-panel');
+      const btn = document.getElementById('btn-notas-toggle-filtros');
+      if (!panel) return;
+      const abierto = panel.classList.toggle('hidden') === false;
+      btn?.setAttribute('aria-expanded', abierto ? 'true' : 'false');
+    });
+
+    document.querySelectorAll('[data-notas-rango]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nuevoRango = btn.getAttribute('data-notas-rango') || 'dia';
+        if (this.rango === nuevoRango) return;
+        this.rango = nuevoRango;
+        this._sincronizarUIFiltros();
+        this.cargarNotas();
+      });
+    });
+
+    document.getElementById('notas-filter-rol')?.addEventListener('change', (e) => {
+      this.filtroRol = String(e.target.value || 'todos');
+      this._sincronizarUIFiltros();
+      this._renderListaNotas();
+    });
+
+    document.getElementById('notas-filter-solo-mias')?.addEventListener('change', (e) => {
+      this.soloMias = Boolean(e.target.checked);
+      this._sincronizarUIFiltros();
+      this._renderListaNotas();
+    });
+
+    document.getElementById('btn-notas-limpiar-filtros')?.addEventListener('click', () => {
+      const recargar = this.rango !== 'dia';
+      this.rango = 'dia';
+      this.filtroRol = 'todos';
+      this.soloMias = false;
+      this.busqueda = '';
+      if (searchInput) searchInput.value = '';
+      const selRol = document.getElementById('notas-filter-rol');
+      if (selRol) selRol.value = 'todos';
+      const cbMias = document.getElementById('notas-filter-solo-mias');
+      if (cbMias) cbMias.checked = false;
+      this._sincronizarUIFiltros();
+      if (recargar) {
+        this.cargarNotas();
+      } else {
+        this._renderListaNotas();
+      }
     });
 
     document.getElementById('notas-check-todos-perfiles')?.addEventListener('change', (e) => {
@@ -191,6 +277,92 @@ export class NotasDelDiaManager {
     });
   }
 
+  _sincronizarUIFiltros() {
+    const clearBtn = document.getElementById('btn-notas-clear-search');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !this.busqueda);
+
+    document.querySelectorAll('[data-notas-rango]').forEach((btn) => {
+      const activo = btn.getAttribute('data-notas-rango') === this.rango;
+      btn.classList.toggle('bg-indigo-600', activo);
+      btn.classList.toggle('text-white', activo);
+      btn.classList.toggle('shadow-sm', activo);
+      btn.classList.toggle('bg-slate-100', !activo);
+      btn.classList.toggle('text-slate-600', !activo);
+      btn.classList.toggle('hover:bg-slate-200', !activo);
+    });
+
+    const tituloEl = document.getElementById('notas-lista-titulo');
+    if (tituloEl) {
+      const titulos = {
+        dia: 'Notas registradas en esta fecha',
+        '7d': 'Notas de los últimos 7 días',
+        '30d': 'Notas de los últimos 30 días',
+        todas: 'Todas las notas registradas',
+      };
+      tituloEl.textContent = titulos[this.rango] || titulos.dia;
+    }
+
+    const fechaInput = document.getElementById('notas-fecha-input');
+    if (fechaInput) {
+      fechaInput.classList.toggle('opacity-50', this.rango === 'todas');
+      fechaInput.title =
+        this.rango === 'todas'
+          ? 'Mostrando todas las fechas (cambia la fecha para volver a un día específico)'
+          : 'Seleccionar fecha de consulta o registro';
+    }
+
+    let activos = 0;
+    if (this.rango !== 'dia') activos += 1;
+    if (this.filtroRol !== 'todos') activos += 1;
+    if (this.soloMias) activos += 1;
+
+    const badge = document.getElementById('notas-filtros-badge');
+    const toggleBtn = document.getElementById('btn-notas-toggle-filtros');
+    if (badge) {
+      badge.textContent = String(activos);
+      badge.classList.toggle('hidden', activos === 0);
+    }
+    if (toggleBtn) {
+      toggleBtn.classList.toggle('border-indigo-400', activos > 0);
+      toggleBtn.classList.toggle('bg-indigo-50', activos > 0);
+      toggleBtn.classList.toggle('text-indigo-700', activos > 0);
+      toggleBtn.classList.toggle('border-slate-300', activos === 0);
+      toggleBtn.classList.toggle('bg-white', activos === 0);
+      toggleBtn.classList.toggle('text-slate-700', activos === 0);
+    }
+  }
+
+  _poblarSelectFiltroRoles() {
+    const sel = document.getElementById('notas-filter-rol');
+    if (!sel) return;
+    const prev = this.filtroRol || 'todos';
+    const rolesSet = new Map();
+
+    for (const p of this.perfilesDisponibles) {
+      const limpio = String(p || '').trim();
+      if (limpio) rolesSet.set(limpio.toLowerCase(), limpio);
+    }
+    for (const n of this.notas) {
+      const limpio = String(n.autor_rol || '').trim();
+      if (limpio) rolesSet.set(limpio.toLowerCase(), limpio);
+    }
+
+    const opciones = ['<option value="todos">Todos los perfiles</option>'];
+    for (const [, label] of rolesSet.entries()) {
+      opciones.push(`<option value="${escapeHtml(label)}">${escapeHtml(label)}</option>`);
+    }
+    sel.innerHTML = opciones.join('');
+
+    if (prev !== 'todos' && Array.from(sel.options).some((o) => o.value.toLowerCase() === prev.toLowerCase())) {
+      const match = Array.from(sel.options).find((o) => o.value.toLowerCase() === prev.toLowerCase());
+      sel.value = match ? match.value : 'todos';
+      this.filtroRol = sel.value;
+    } else {
+      sel.value = 'todos';
+      this.filtroRol = 'todos';
+    }
+  }
+
   async abrirModal() {
     if (!this.modal) return;
     this.fechaActiva = this._hoyLocal();
@@ -199,6 +371,7 @@ export class NotasDelDiaManager {
 
     this._limpiarFormulario();
     this._actualizarEstadoSwitch();
+    this._sincronizarUIFiltros();
     this.modal.classList.remove('hidden');
     await this.cargarNotas();
     document.getElementById('notas-contenido-input')?.focus();
@@ -231,13 +404,13 @@ export class NotasDelDiaManager {
       btnPers.classList.toggle('bg-slate-900', !esPublica);
       btnPers.classList.toggle('text-white', !esPublica);
       btnPers.classList.toggle('shadow-sm', !esPublica);
-      btnPers.classList.toggle('text-slate-600', esPublica);
+      btnPers.classList.toggle('text-slate-300', esPublica);
     }
     if (btnPub) {
       btnPub.classList.toggle('bg-indigo-600', esPublica);
       btnPub.classList.toggle('text-white', esPublica);
       btnPub.classList.toggle('shadow-sm', esPublica);
-      btnPub.classList.toggle('text-slate-600', !esPublica);
+      btnPub.classList.toggle('text-slate-300', !esPublica);
     }
     if (secPerfiles) secPerfiles.classList.toggle('hidden', !esPublica);
     if (avisoPriv) avisoPriv.classList.toggle('hidden', esPublica);
@@ -280,7 +453,7 @@ export class NotasDelDiaManager {
 
   async actualizarContadorHoy() {
     try {
-      const data = await this.api.get('/notas', { fecha: this._hoyLocal() });
+      const data = await this.api.get('/notas', { fecha: this._hoyLocal(), rango: 'dia' });
       const total = Number(data?.resumen?.total || 0);
       this._actualizarBadgeFab(total);
     } catch (_) {}
@@ -295,12 +468,16 @@ export class NotasDelDiaManager {
 
   async cargarNotas() {
     try {
-      const data = await this.api.get('/notas', { fecha: this.fechaActiva });
+      const data = await this.api.get('/notas', {
+        fecha: this.fechaActiva,
+        rango: this.rango,
+      });
       this.notas = Array.isArray(data.notas) ? data.notas : [];
       if (Array.isArray(data.perfiles_disponibles) && data.perfiles_disponibles.length) {
         this.perfilesDisponibles = data.perfiles_disponibles;
       }
       this._renderPerfilesCheckboxes();
+      this._poblarSelectFiltroRoles();
 
       const res = data.resumen || {};
       const cPers = document.getElementById('notas-count-personal');
@@ -308,10 +485,11 @@ export class NotasDelDiaManager {
       if (cPers) cPers.textContent = String(res.personales ?? 0);
       if (cPub) cPub.textContent = String(res.publicas ?? 0);
 
-      if (this.fechaActiva === this._hoyLocal()) {
+      if (this.rango === 'dia' && this.fechaActiva === this._hoyLocal()) {
         this._actualizarBadgeFab(Number(res.total ?? this.notas.length));
       }
 
+      this._sincronizarUIFiltros();
       this._renderListaNotas();
     } catch (err) {
       this.notify(`Error al cargar notas: ${err.message}`, 'error');
@@ -432,18 +610,41 @@ export class NotasDelDiaManager {
     }
   }
 
+  _formatearFechaCorta(yyyyMmDd) {
+    const raw = String(yyyyMmDd || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const [y, m, d] = raw.split('-');
+    return `${d}/${m}/${y}`;
+  }
+
   _renderListaNotas() {
     const container = document.getElementById('notas-lista-container');
     if (!container) return;
 
     const filtradas = this.notas.filter((n) => {
       if (n.visibilidad !== this.visibilidad) return false;
+      if (this.soloMias && !n.es_autor) return false;
+      if (this.filtroRol !== 'todos') {
+        if (String(n.autor_rol || '').trim().toLowerCase() !== this.filtroRol.toLowerCase()) {
+          return false;
+        }
+      }
       if (this.busqueda) {
-        const hay = `${n.titulo} ${n.contenido} ${n.autor_nombre} ${n.autor_rol} ${(n.perfiles_visibles || []).join(' ')}`.toLowerCase();
+        const fechaCorta = this._formatearFechaCorta(n.fecha_nota);
+        const hay = this._normalizarTexto(
+          `${n.titulo} ${n.contenido} ${n.autor_nombre} ${n.autor_rol} ${(n.perfiles_visibles || []).join(' ')} ${n.fecha_nota || ''} ${fechaCorta}`
+        );
         if (!hay.includes(this.busqueda)) return false;
       }
       return true;
     });
+
+    const countBadge = document.getElementById('notas-resultados-count');
+    if (countBadge) countBadge.textContent = String(filtradas.length);
+
+    const hayFiltrosActivos = Boolean(
+      this.busqueda || this.rango !== 'dia' || this.filtroRol !== 'todos' || this.soloMias
+    );
 
     if (!filtradas.length) {
       container.innerHTML = `
@@ -451,16 +652,20 @@ export class NotasDelDiaManager {
           <i class="fa-regular fa-note-sticky text-3xl text-slate-300"></i>
           <p class="text-sm font-bold text-slate-600">
             ${
-              this.visibilidad === 'publica'
-                ? 'No hay notas públicas visibles para tu perfil en esta fecha.'
-                : 'No tienes notas personales registradas en esta fecha.'
+              hayFiltrosActivos
+                ? 'No se encontraron notas con los filtros o búsqueda actuales.'
+                : this.visibilidad === 'publica'
+                  ? 'No hay notas públicas visibles para tu perfil en esta fecha.'
+                  : 'No hay notas personales registradas en esta fecha.'
             }
           </p>
           <p class="text-xs text-slate-400">
             ${
-              this.visibilidad === 'publica'
-                ? 'Escribe una nota a la izquierda y selecciona qué perfiles podrán consultarla permanentemente.'
-                : 'Tus notas personales son 100% privadas: nadie más en la estética puede verlas.'
+              hayFiltrosActivos
+                ? 'Prueba cambiando el texto de búsqueda, el rango de fechas o el perfil en el botón Filtros.'
+                : this.visibilidad === 'publica'
+                  ? 'Escribe una nota a la izquierda y selecciona qué perfiles podrán consultarla permanentemente.'
+                  : 'Tus notas personales no las ven tus compañeros; el Dueño puede revisarlas en modo solo lectura.'
             }
           </p>
         </div>`;
@@ -470,7 +675,9 @@ export class NotasDelDiaManager {
     container.innerHTML = filtradas
       .map((n, idx) => {
         const hora = this._formatearHora(n.creado_en);
+        const fechaCorta = this._formatearFechaCorta(n.fecha_nota);
         const esPub = n.visibilidad === 'publica';
+        const esSupervisionDueno = !esPub && !n.es_autor;
         const perfilesChips = esPub
           ? (n.perfiles_visibles || [])
               .map(
@@ -480,31 +687,48 @@ export class NotasDelDiaManager {
               .join(' ')
           : '';
 
+        const accionesHtml = esPub
+          ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-extrabold"><i class="fa-solid fa-lock mr-1"></i>Permanente</span>`
+          : esSupervisionDueno
+            ? `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-extrabold" title="Nota personal de colaborador visible para Dueño en modo solo lectura"><i class="fa-solid fa-eye mr-1"></i>Supervisión Dueño · Solo lectura</span>`
+            : `
+              <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold"><i class="fa-solid fa-user-lock mr-1"></i>Privada</span>
+              ${
+                n.puede_editar
+                  ? `<button type="button" data-nota-edit-idx="${idx}" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-slate-600 hover:text-blue-700 text-[11px] font-semibold cursor-pointer" title="Editar nota personal">
+                      <i class="fa-solid fa-pen"></i>
+                    </button>`
+                  : ''
+              }
+              ${
+                n.puede_eliminar
+                  ? `<button type="button" data-nota-del-idx="${idx}" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-rose-400 text-slate-600 hover:text-rose-700 text-[11px] font-semibold cursor-pointer" title="Eliminar nota personal">
+                      <i class="fa-solid fa-trash"></i>
+                    </button>`
+                  : ''
+              }
+            `;
+
+        const cardBorderBg = esPub
+          ? 'border-indigo-200/80 bg-white'
+          : esSupervisionDueno
+            ? 'border-amber-300/80 bg-amber-50/60'
+            : 'border-slate-200 bg-amber-50/35';
+
         return `
-          <article class="rounded-2xl border ${esPub ? 'border-indigo-200/80 bg-white' : 'border-slate-200 bg-amber-50/35'} p-4 shadow-sm space-y-2.5">
+          <article class="rounded-2xl border ${cardBorderBg} p-4 shadow-sm space-y-2.5">
             <div class="flex flex-wrap items-start justify-between gap-2">
               <div class="min-w-0">
                 ${n.titulo ? `<h4 class="text-sm font-extrabold text-slate-900">${escapeHtml(n.titulo)}</h4>` : ''}
                 <p class="text-[11px] text-slate-500 flex flex-wrap items-center gap-1.5 mt-0.5">
                   <span class="font-bold text-slate-700">${escapeHtml(n.autor_nombre)}</span>
                   <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold">${escapeHtml(n.autor_rol || 'Colaborador')}</span>
+                  ${this.rango !== 'dia' && fechaCorta ? `<span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold"><i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(fechaCorta)}</span>` : ''}
                   ${hora ? `<span>· ${escapeHtml(hora)}</span>` : ''}
                 </p>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
-                ${
-                  esPub
-                    ? `<span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-extrabold"><i class="fa-solid fa-lock mr-1"></i>Permanente</span>`
-                    : `
-                      <span class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold"><i class="fa-solid fa-user-lock mr-1"></i>Privada</span>
-                      <button type="button" data-nota-edit-idx="${idx}" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-blue-400 text-slate-600 hover:text-blue-700 text-[11px] font-semibold cursor-pointer" title="Editar nota personal">
-                        <i class="fa-solid fa-pen"></i>
-                      </button>
-                      <button type="button" data-nota-del-idx="${idx}" class="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:border-rose-400 text-slate-600 hover:text-rose-700 text-[11px] font-semibold cursor-pointer" title="Eliminar nota personal">
-                        <i class="fa-solid fa-trash"></i>
-                      </button>
-                    `
-                }
+                ${accionesHtml}
               </div>
             </div>
 

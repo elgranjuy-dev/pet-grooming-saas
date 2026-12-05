@@ -3350,13 +3350,14 @@ def resolver_autorizacion_remota(
 def listar_notas_del_dia(
     fecha: Optional[str] = Query(default=None, description="Fecha YYYY-MM-DD"),
     visibilidad: Optional[str] = Query(default="todas", description="todas | personal | publica"),
+    rango: Optional[str] = Query(default="dia", description="dia | 7d | 30d | todas"),
     ctx: SessionContext = Depends(get_current_session),
     db: Client = Depends(get_db),
 ) -> Dict[str, Any]:
     """
     Lista las notas del día de la sucursal activa:
-    - Notas personales: visibles únicamente para su autor.
-    - Notas públicas: visibles para el autor y los perfiles autorizados al crearlas.
+    - El Dueño puede ver todas las notas (públicas y personales de cualquier perfil).
+    - Para el resto de perfiles: personales solo su autor; públicas los perfiles autorizados.
     """
     data = NotasOperativasService.listar_notas(
         db=db,
@@ -3366,6 +3367,7 @@ def listar_notas_del_dia(
         rol=ctx.rol,
         fecha_nota=fecha,
         visibilidad=visibilidad,
+        rango=rango,
     )
     perfiles = PerfilesPermisosService.obtener_perfiles(db, ctx.organizacion_id)
     data["perfiles_disponibles"] = [str(p.get("nombre")) for p in perfiles if p.get("nombre")]

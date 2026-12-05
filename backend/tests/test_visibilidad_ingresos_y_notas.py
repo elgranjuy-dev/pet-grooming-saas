@@ -113,7 +113,7 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
             org_id="org-1", sucursal_id="suc-1", usuario_id="usr-estil", usuario_nombre="Iván", rol="Estilista"
         )
 
-        # 1. Cajero crea una NOTA PERSONAL -> solo él la puede ver, editar y borrar (ni el Dueño la ve!)
+        # 1. Cajero crea una NOTA PERSONAL -> otros perfiles (Recep/Estilista) NO la ven; el Dueño SÍ la ve en solo lectura
         r_pers = client.post(
             "/api/notas",
             json={"visibilidad": "personal", "titulo": "Recordatorio mío", "contenido": "Pedir cambio de monedas", "fecha_nota": hoy},
@@ -123,12 +123,19 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
         nota_pers_id = r_pers.json()["nota"]["id"]
         assert r_pers.json()["nota"]["puede_editar"] is True
 
-        # Dueño NO ve la nota personal del Cajero
+        # Dueño SÍ ve la nota personal del Cajero (pero en solo lectura: puede_editar=False)
         r_dueno_list = client.get("/api/notas", params={"fecha": hoy}, headers={"Authorization": f"Bearer {jwt_dueno}"})
         assert r_dueno_list.status_code == 200
-        assert all(n["id"] != nota_pers_id for n in r_dueno_list.json()["notas"])
+        nota_en_dueno = next((n for n in r_dueno_list.json()["notas"] if n["id"] == nota_pers_id), None)
+        assert nota_en_dueno is not None
+        assert nota_en_dueno["puede_editar"] is False
+        assert nota_en_dueno["puede_eliminar"] is False
 
-        # Dueño tampoco puede editar ni borrar la nota personal del Cajero
+        # Recepcionista y Estilista NO ven la nota personal del Cajero
+        assert all(n["id"] != nota_pers_id for n in client.get("/api/notas", params={"fecha": hoy}, headers={"Authorization": f"Bearer {jwt_recep}"}).json()["notas"])
+        assert all(n["id"] != nota_pers_id for n in client.get("/api/notas", params={"fecha": hoy}, headers={"Authorization": f"Bearer {jwt_estil}"}).json()["notas"])
+
+        # Dueño tampoco puede editar ni borrar la nota personal del Cajero (solo lectura)
         assert client.put(f"/api/notas/{nota_pers_id}", json={"contenido": "Hack"}, headers={"Authorization": f"Bearer {jwt_dueno}"}).status_code == 403
         assert client.delete(f"/api/notas/{nota_pers_id}", headers={"Authorization": f"Bearer {jwt_dueno}"}).status_code == 403
 
@@ -149,14 +156,14 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
         )
         assert r_bad_pub.status_code == 422
 
-        # 3. Recepcionista crea NOTA PÚBLICA visible solo para Dueño y Cajero
+        # 3. Recepcionista crea NOTA PÚBLICA visible solo para Cajero (sin marcar Dueño) -> Dueño igualmente la ve
         r_pub = client.post(
             "/api/notas",
             json={
                 "visibilidad": "publica",
                 "titulo": "Secadora #2 en revisión",
                 "contenido": "Usar únicamente secadora #1 hasta que llegue el técnico.",
-                "perfiles_visibles": ["Dueño", "Cajero"],
+                "perfiles_visibles": ["Cajero"],
                 "fecha_nota": hoy,
             },
             headers={"Authorization": f"Bearer {jwt_recep}"},
@@ -166,7 +173,7 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
         assert r_pub.json()["nota"]["es_inmutable"] is True
         assert r_pub.json()["nota"]["puede_editar"] is False
 
-        # Dueño y Cajero (y la autora Recepcionista) SÍ la ven; Estilista NO la ve
+        # Dueño, Cajero y la autora Recepcionista SÍ la ven; Estilista NO la ve
         assert any(n["id"] == nota_pub_id for n in client.get("/api/notas", params={"fecha": hoy}, headers={"Authorization": f"Bearer {jwt_dueno}"}).json()["notas"])
         assert any(n["id"] == nota_pub_id for n in client.get("/api/notas", params={"fecha": hoy}, headers={"Authorization": f"Bearer {jwt_cajero}"}).json()["notas"])
         assert any(n["id"] == nota_pub_id for n in client.get("/api/notas", params={"fecha": hoy}, headers={"Authorization": f"Bearer {jwt_recep}"}).json()["notas"])
@@ -178,7 +185,17 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
         assert client.put(f"/api/notas/{nota_pub_id}", json={"contenido": "Alterada"}, headers={"Authorization": f"Bearer {jwt_dueno}"}).status_code == 403
         assert client.delete(f"/api/notas/{nota_pub_id}", headers={"Authorization": f"Bearer {jwt_dueno}"}).status_code == 403
 
-        # 5. Cajero sí puede eliminar su propia nota personal
+        # 5. Filtro dinámico por rango ('todas') devuelve notas de fechas pasadas y actuales
+        client.post(
+            "/api/notas",
+            json={"visibilidad": "personal", "titulo": "Ayer", "contenido": "Nota anterior", "fecha_nota": "2026-12-01"},
+            headers={"Authorization": f"Bearer {jwt_cajero}"},
+        )
+        r_todas = client.get("/api/notas", params={"fecha": hoy, "rango": "todas"}, headers={"Authorization": f"Bearer {jwt_dueno}"})
+        assert r_todas.status_code == 200
+        assert len(r_todas.json()["notas"]) == 3
+
+        # 6. Cajero sí puede eliminar su propia nota personal
         assert client.delete(f"/api/notas/{nota_pers_id}", headers={"Authorization": f"Bearer {jwt_cajero}"}).status_code == 200
     finally:
         app.dependency_overrides.clear()
