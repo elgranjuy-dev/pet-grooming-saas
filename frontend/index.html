@@ -1277,6 +1277,32 @@
             </div>
 
             <div class="widget-body pt-4 space-y-4">
+              <!-- Regla de Corte de Caja de la Sucursal -->
+              <form id="form-corte-config" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div class="space-y-0.5 min-w-0">
+                  <p class="font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <i class="fa-solid fa-cash-register text-indigo-600"></i>
+                    <span>Modo de Corte de Caja de la Sucursal</span>
+                  </p>
+                  <p id="cfg-modo-corte-desc" class="text-[11px] text-slate-500">
+                    Define si el cajero ve el efectivo esperado antes de contar o realiza conteo ciego.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="cfg-modo-corte-caja" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800">
+                    <option value="ciego_reconteo">Corte Ciego con Reconteo y Aviso (Recomendado)</option>
+                    <option value="abierto">Corte Abierto (ve totales esperados)</option>
+                    <option value="ciego_total">Corte 100% Ciego (solo auditoría Dueño)</option>
+                  </select>
+                  <label class="font-semibold text-slate-600">Tolerancia ($):</label>
+                  <input id="cfg-tolerancia-corte" type="number" min="0" max="500" step="1" value="5"
+                    class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center font-mono font-bold" />
+                  <button type="submit" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition cursor-pointer">
+                    Guardar Corte
+                  </button>
+                </div>
+              </form>
+
               <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                   <thead>
@@ -2050,7 +2076,11 @@
       </div>
 
       <form id="form-corte-caja-turno" class="p-5 space-y-4 text-xs">
-        <div class="grid grid-cols-3 gap-2.5">
+        <div id="corte-modo-ciego-banner" class="hidden p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] leading-relaxed"></div>
+
+        <div id="corte-reconteo-alerta" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-semibold text-xs leading-relaxed"></div>
+
+        <div id="corte-esperados-grid" class="grid grid-cols-3 gap-2.5">
           <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
             <span class="text-[10px] font-extrabold uppercase text-emerald-700 block">Efectivo Esperado</span>
             <p id="corte-efectivo-esperado" class="text-base font-black text-emerald-900 mt-0.5">$0.00</p>
@@ -2082,6 +2112,15 @@
             </div>
           </div>
 
+          <div id="corte-nota-aclaracion-wrap" class="hidden">
+            <label for="corte-nota-aclaracion" class="block text-[11px] font-extrabold text-amber-900 mb-1">
+              Nota de aclaración para el Dueño (opcional)
+            </label>
+            <input id="corte-nota-aclaracion" type="text" maxlength="250"
+              placeholder="Ej. Un cobro se registró como efectivo pero fue tarjeta / faltante en cambio..."
+              class="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+
           <div id="corte-diferencia-box" class="p-2.5 rounded-xl bg-emerald-100/80 border border-emerald-300 flex items-center justify-between">
             <span class="font-extrabold text-slate-800">Diferencia en Arqueo de Efectivo:</span>
             <span id="corte-diferencia-valor" class="font-mono font-black text-sm text-emerald-800">$0.00 (Cuadre exacto)</span>
@@ -2093,7 +2132,7 @@
             class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
             Volver al Panel
           </button>
-          <button type="submit"
+          <button id="btn-submit-corte-caja" type="submit"
             class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow transition cursor-pointer">
             <i class="fa-solid fa-door-open mr-1"></i>Confirmar Corte y Cerrar Turno
           </button>
@@ -2479,6 +2518,6 @@
   </div>
 
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.16"></script>
+  <script type="module" src="./js/App.js?v=0.9.17"></script>
 </body>
 </html>

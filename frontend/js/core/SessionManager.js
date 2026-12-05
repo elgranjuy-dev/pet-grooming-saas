@@ -704,7 +704,7 @@ export class SessionManager {
     return sessionPayload;
   }
 
-  async cerrarTurno(montoCorteCaja = 0) {
+  async cerrarTurno(montoCorteCaja = 0, opciones = {}) {
     const session = this.getSession();
     if (!session) return null;
 
@@ -713,16 +713,28 @@ export class SessionManager {
         ? session.original_admin.usuario_id
         : session.usuario_id;
 
+    const payload = {
+      asistencia_id: session.asistencia_id,
+      usuario_id: realUserId,
+      monto_corte_caja: Number(montoCorteCaja || 0),
+      fondo_inicial: Number(opciones.fondo_inicial || 0),
+      fecha_local: opciones.fecha_local || new Date().toLocaleDateString('sv-SE'),
+      intento_corte: Number(opciones.intento_corte || 1),
+      nota_aclaracion: opciones.nota_aclaracion || null,
+      validar_corte: Boolean(opciones.validar_corte),
+    };
+
     try {
-      const res = await this.api.post('/checkout', {
-        asistencia_id: session.asistencia_id,
-        usuario_id: realUserId,
-        monto_corte_caja: Number(montoCorteCaja || 0),
-      });
+      const res = await this.api.post('/checkout', payload);
+      if (res && res.requiere_reconteo && res.cerrado === false) {
+        return res;
+      }
       this.clearSession();
       return res;
     } catch (err) {
-      this.clearSession();
+      if (!opciones.mantenerSesionEnError) {
+        this.clearSession();
+      }
       throw err;
     }
   }

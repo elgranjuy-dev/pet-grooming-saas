@@ -6,7 +6,7 @@
  * modo Impersonate para Administrador/Dueño, barra lateral colapsable y Check-Out.
  */
 import { ApiClient } from './core/ApiClient.js?v=0.9.9';
-import { SessionManager } from './core/SessionManager.js?v=0.9.10';
+import { SessionManager } from './core/SessionManager.js?v=0.9.11';
 import { WidgetManager } from './core/WidgetManager.js?v=0.9.5';
 import { UpgradePlanModal } from './core/UpgradePlanModal.js?v=0.9.11';
 import { AdSenseManager } from './core/AdSenseManager.js?v=1.0.1';
@@ -15,7 +15,7 @@ import { DashboardView } from './views/DashboardView.js?v=0.9.8';
 import { AgendaView } from './views/AgendaView.js?v=0.9.8';
 import { ClientesView } from './views/ClientesView.js?v=0.9.10';
 import { InventarioCajaView } from './views/InventarioCajaView.js?v=0.9.6';
-import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.9';
+import { ConfigPersonalView } from './views/ConfigPersonalView.js?v=0.9.10';
 
 export class App {
   constructor() {
@@ -705,10 +705,21 @@ export class App {
     const formCorte = document.getElementById('form-corte-caja-turno');
     const inputFondo = document.getElementById('corte-fondo-inicial');
     const inputContado = document.getElementById('corte-efectivo-contado');
+    const inputNotaCorte = document.getElementById('corte-nota-aclaracion');
+    const wrapNotaCorte = document.getElementById('corte-nota-aclaracion-wrap');
+    const gridEsperados = document.getElementById('corte-esperados-grid');
+    const bannerCiego = document.getElementById('corte-modo-ciego-banner');
+    const alertaReconteo = document.getElementById('corte-reconteo-alerta');
+    const boxDif = document.getElementById('corte-diferencia-box');
+    const btnSubmitCorte = document.getElementById('btn-submit-corte-caja');
 
     this._efectivoVentasHoy = 0;
+    this._corteMostrarEsperados = true;
+    this._corteModoActivo = 'abierto';
+    this._corteIntentoActual = 1;
 
     const actualizarDiferenciaCorte = () => {
+      if (!this._corteMostrarEsperados) return;
       const fondo = Number(inputFondo?.value || 0);
       const contado = Number(inputContado?.value || 0);
       const esperadoTotal = fondo + (this._efectivoVentasHoy || 0);
@@ -748,46 +759,78 @@ export class App {
         if (!modalCorte) return;
         modalCorte.classList.remove('hidden');
 
+        this._corteIntentoActual = 1;
+        if (alertaReconteo) {
+          alertaReconteo.classList.add('hidden');
+          alertaReconteo.textContent = '';
+        }
+        if (wrapNotaCorte) wrapNotaCorte.classList.add('hidden');
+        if (inputNotaCorte) inputNotaCorte.value = '';
+        if (btnSubmitCorte) {
+          btnSubmitCorte.innerHTML = '<i class="fa-solid fa-door-open mr-1"></i>Confirmar Corte y Cerrar Turno';
+        }
+
         const puedeVerCaja =
           this.session.hasActivityAccess('caja_acceso_modulo', 'lectura') ||
           this.session.hasActivityAccess('caja_corte_turno', 'lectura');
 
         if (!puedeVerCaja) {
           this._efectivoVentasHoy = 0;
+          this._corteMostrarEsperados = false;
+          this._corteModoActivo = 'ciego_total';
+          if (gridEsperados) gridEsperados.classList.add('hidden');
+          if (boxDif) boxDif.classList.add('hidden');
+          if (bannerCiego) {
+            bannerCiego.classList.remove('hidden');
+            bannerCiego.innerHTML = '<i class="fa-solid fa-door-open mr-1.5"></i>Registra tu salida de turno.';
+          }
           if (inputFondo) inputFondo.value = '0';
           if (inputContado) inputContado.value = '0';
-          actualizarDiferenciaCorte();
           return;
         }
 
         try {
           const hoyIso = new Date().toLocaleDateString('sv-SE');
-          const dataCaja = await this.api.get('/caja');
-          const movs = (dataCaja.movimientos || []).filter((m) =>
-            String(m.fecha || '').slice(0, 10) === hoyIso
-          );
+          const resumen = await this.api.get('/caja/resumen-corte-hoy', { fecha_local: hoyIso });
+          this._corteModoActivo = resumen.modo_corte_caja || 'abierto';
+          this._corteMostrarEsperados = Boolean(resumen.mostrar_esperados);
 
-          let efec = 0;
-          let tarj = 0;
-          let transf = 0;
-          movs.forEach((m) => {
-            const monto = Number(m.monto || 0);
-            const mp = String(m.metodo_pago || 'Efectivo').toLowerCase();
-            if (mp.includes('tarjeta')) tarj += monto;
-            else if (mp.includes('transfer')) transf += monto;
-            else efec += monto;
-          });
+          if (this._corteMostrarEsperados) {
+            const efec = Number(resumen.efectivo_esperado || 0);
+            const tarj = Number(resumen.tarjeta_hoy || 0);
+            const transf = Number(resumen.transferencia_hoy || 0);
+            this._efectivoVentasHoy = efec;
 
-          this._efectivoVentasHoy = efec;
-          const elEfec = document.getElementById('corte-efectivo-esperado');
-          const elTarj = document.getElementById('corte-tarjeta-hoy');
-          const elTransf = document.getElementById('corte-transferencia-hoy');
-          if (elEfec) elEfec.textContent = `$${efec.toFixed(2)}`;
-          if (elTarj) elTarj.textContent = `$${tarj.toFixed(2)}`;
-          if (elTransf) elTransf.textContent = `$${transf.toFixed(2)}`;
-          if (inputFondo) inputFondo.value = '0';
-          if (inputContado) inputContado.value = efec.toFixed(2);
-          actualizarDiferenciaCorte();
+            if (gridEsperados) gridEsperados.classList.remove('hidden');
+            if (boxDif) boxDif.classList.remove('hidden');
+            if (bannerCiego) bannerCiego.classList.add('hidden');
+
+            const elEfec = document.getElementById('corte-efectivo-esperado');
+            const elTarj = document.getElementById('corte-tarjeta-hoy');
+            const elTransf = document.getElementById('corte-transferencia-hoy');
+            if (elEfec) elEfec.textContent = `$${efec.toFixed(2)}`;
+            if (elTarj) elTarj.textContent = `$${tarj.toFixed(2)}`;
+            if (elTransf) elTransf.textContent = `$${transf.toFixed(2)}`;
+            if (inputFondo) inputFondo.value = '0';
+            if (inputContado) inputContado.value = efec.toFixed(2);
+            actualizarDiferenciaCorte();
+          } else {
+            this._efectivoVentasHoy = 0;
+            if (gridEsperados) gridEsperados.classList.add('hidden');
+            if (boxDif) boxDif.classList.add('hidden');
+            if (bannerCiego) {
+              bannerCiego.classList.remove('hidden');
+              bannerCiego.innerHTML =
+                this._corteModoActivo === 'ciego_reconteo'
+                  ? '<i class="fa-solid fa-eye-slash mr-1.5"></i><strong>Corte Ciego con Reconteo:</strong> Cuenta físicamente tu gaveta e ingresa el monto real. Si hay diferencia el sistema te pedirá verificar antes de cerrar.'
+                  : '<i class="fa-solid fa-eye-slash mr-1.5"></i><strong>Corte 100% Ciego:</strong> Cuenta físicamente tu gaveta e ingresa el efectivo real. La conciliación se audita directamente en la bitácora del Dueño.';
+            }
+            if (inputFondo) inputFondo.value = '0';
+            if (inputContado) {
+              inputContado.value = '';
+              inputContado.focus();
+            }
+          }
         } catch (_) {}
       });
     }
@@ -796,10 +839,49 @@ export class App {
       formCorte.addEventListener('submit', async (e) => {
         e.preventDefault();
         const monto = Number(inputContado?.value || 0);
+        const fondo = Number(inputFondo?.value || 0);
+        const nota = inputNotaCorte?.value.trim() || '';
+        const hoyIso = new Date().toLocaleDateString('sv-SE');
+
         try {
-          await this.session.cerrarTurno(monto);
+          const res = await this.session.cerrarTurno(monto, {
+            fondo_inicial: fondo,
+            fecha_local: hoyIso,
+            intento_corte: this._corteIntentoActual,
+            nota_aclaracion: nota || null,
+            validar_corte: true,
+          });
+
+          if (res && res.requiere_reconteo && res.cerrado === false) {
+            this._corteIntentoActual += 1;
+            if (alertaReconteo) {
+              alertaReconteo.textContent =
+                res.mensaje ||
+                'Tu conteo no coincide con la caja del día. Vuelve a contar la gaveta y revisa cobros Efectivo vs. Tarjeta.';
+              alertaReconteo.classList.remove('hidden');
+            }
+            if (wrapNotaCorte) wrapNotaCorte.classList.remove('hidden');
+            if (btnSubmitCorte) {
+              btnSubmitCorte.innerHTML =
+                '<i class="fa-solid fa-check-double mr-1"></i>Confirmar 2do Conteo y Cerrar Turno';
+            }
+            inputContado?.focus();
+            inputContado?.select?.();
+            return;
+          }
+
           modalCorte?.classList.add('hidden');
-          this.notify('Corte de caja registrado y turno cerrado correctamente.', 'info');
+          if (res && res.faltante_detectado && Number(res.faltante_detectado) > 0) {
+            this.notify(
+              `Turno cerrado · Faltante detectado de $${Number(res.faltante_detectado).toFixed(2)} MXN (reportado en bitácora al Dueño).`,
+              'warning'
+            );
+          } else {
+            this.notify(
+              res?.mensaje || 'Corte de caja registrado y turno cerrado correctamente.',
+              'info'
+            );
+          }
           await this.mostrarPantallaLogin();
         } catch (err) {
           this.session.clearSession();

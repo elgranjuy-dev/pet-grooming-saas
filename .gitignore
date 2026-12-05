@@ -7,3 +7,4 @@ __pycache__/
 node_modules/
 .pytest_cache/
 backend/data/notas_operativas.json
+backend/data/corte_caja_config.json

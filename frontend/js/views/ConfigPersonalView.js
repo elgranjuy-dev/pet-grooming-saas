@@ -155,6 +155,11 @@ export class ConfigPersonalView {
           titulo: 'Corte de Caja y Arqueo',
           subtitulo: 'Declarar efectivo al cerrar turno y auditar totales por método',
         },
+        {
+          key: 'caja_ver_ingresos_totales',
+          titulo: 'Ver Ingresos Totales / Históricos',
+          subtitulo: 'Consultar acumulados históricos en Dashboard y Caja (si está bloqueado, solo ve movimientos del día)',
+        },
       ],
     },
     {
@@ -210,6 +215,14 @@ export class ConfigPersonalView {
       formConfig.addEventListener('submit', (e) => {
         e.preventDefault();
         this.guardarConfigAgenda();
+      });
+    }
+
+    const formCorteConfig = document.getElementById('form-corte-config');
+    if (formCorteConfig) {
+      formCorteConfig.addEventListener('submit', (e) => {
+        e.preventDefault();
+        this.guardarConfigCorteCaja();
       });
     }
 
@@ -353,8 +366,44 @@ export class ConfigPersonalView {
   async load() {
     await Promise.all([
       this.cargarAgendaConfig(),
+      this.cargarConfigCorteCaja(),
       this.cargarPersonalYBitacora(),
     ]);
+  }
+
+  async cargarConfigCorteCaja() {
+    try {
+      const cfg = await this.api.get('/caja/corte-config');
+      const modoEl = document.getElementById('cfg-modo-corte-caja');
+      const tolEl = document.getElementById('cfg-tolerancia-corte');
+      const descEl = document.getElementById('cfg-modo-corte-desc');
+      if (modoEl && cfg.modo_corte_caja) modoEl.value = cfg.modo_corte_caja;
+      if (tolEl && cfg.tolerancia_corte !== undefined) tolEl.value = String(cfg.tolerancia_corte);
+      if (descEl && cfg.descripcion_modo) descEl.textContent = cfg.descripcion_modo;
+    } catch (_) {
+      // Silencioso si el perfil no tiene acceso
+    }
+  }
+
+  async guardarConfigCorteCaja() {
+    const modo_corte_caja =
+      document.getElementById('cfg-modo-corte-caja')?.value || 'ciego_reconteo';
+    const tolerancia_corte = Number(
+      document.getElementById('cfg-tolerancia-corte')?.value || 5
+    );
+    try {
+      const res = await this.api.put('/caja/corte-config', {
+        modo_corte_caja,
+        tolerancia_corte,
+      });
+      const descEl = document.getElementById('cfg-modo-corte-desc');
+      if (descEl && res?.config?.descripcion_modo) {
+        descEl.textContent = res.config.descripcion_modo;
+      }
+      this.notify(res?.mensaje || 'Configuración de Corte de Caja guardada.', 'success');
+    } catch (err) {
+      this.notify(`Error al guardar modo de corte: ${err.message}`, 'error');
+    }
   }
 
   async cargarAgendaConfig() {

@@ -182,3 +182,122 @@ def test_notas_personales_privadas_y_notas_publicas_inmutables_por_perfil() -> N
         assert client.delete(f"/api/notas/{nota_pers_id}", headers={"Authorization": f"Bearer {jwt_cajero}"}).status_code == 200
     finally:
         app.dependency_overrides.clear()
+
+
+def test_corte_de_caja_abierto_ciego_reconteo_y_ciego_total() -> None:
+    db = _db_base_operativo()
+    db.tables.setdefault("asistencias", [])
+    hoy = "2026-12-05"
+
+    # $1,000 en efectivo + $500 tarjeta hoy
+    db.tables["caja"].extend(
+        [
+            {"id": "m-ef", "organizacion_id": "org-1", "sucursal_id": "suc-1", "concepto": "Corte", "monto": 1000.0, "metodo_pago": "Efectivo", "estilista": "Iván", "fecha": f"{hoy}T10:00:00"},
+            {"id": "m-tj", "organizacion_id": "org-1", "sucursal_id": "suc-1", "concepto": "Baño", "monto": 500.0, "metodo_pago": "Tarjeta", "estilista": "Iván", "fecha": f"{hoy}T11:00:00"},
+        ]
+    )
+    db.tables["asistencias"].append(
+        {"id": "asist-1", "organizacion_id": "org-1", "sucursal_id": "suc-1", "usuario_id": "usr-cajero", "hora_entrada": f"{hoy}T09:00:00", "hora_salida": None}
+    )
+
+    app.dependency_overrides[get_db] = lambda: db
+    try:
+        client = TestClient(app)
+        jwt_dueno, _ = SecurityManager.generar_jwt_sesion(
+            org_id="org-1", sucursal_id="suc-1", usuario_id="usr-dueno", usuario_nombre="Paola", rol="Dueño"
+        )
+        jwt_cajero, _ = SecurityManager.generar_jwt_sesion(
+            org_id="org-1", sucursal_id="suc-1", usuario_id="usr-cajero", usuario_nombre="Mateo", rol="Cajero"
+        )
+
+        # 1. Cajero NO puede cambiar la configuración de corte (HTTP 403)
+        r_forb = client.put(
+            "/api/caja/corte-config",
+            json={"modo_corte_caja": "abierto", "tolerancia_corte": 5},
+            headers={"Authorization": f"Bearer {jwt_cajero}"},
+        )
+        assert r_forb.status_code == 403
+
+        # 2. Dueño configura 'ciego_reconteo' con tolerancia $5
+        r_cfg = client.put(
+            "/api/caja/corte-config",
+            json={"modo_corte_caja": "ciego_reconteo", "tolerancia_corte": 5},
+            headers={"Authorization": f"Bearer {jwt_dueno}"},
+        )
+        assert r_cfg.status_code == 200
+        assert r_cfg.json()["config"]["modo_corte_caja"] == "ciego_reconteo"
+
+        # 3. Al abrir modal de corte, Cajero NO recibe el efectivo esperado ($1,000 nunca viaja)
+        r_res = client.get(
+            "/api/caja/resumen-corte-hoy",
+            params={"fecha_local": hoy},
+            headers={"Authorization": f"Bearer {jwt_cajero}"},
+        )
+        assert r_res.status_code == 200
+        assert r_res.json()["mostrar_esperados"] is False
+        assert r_res.json()["efectivo_esperado"] is None
+        assert "1000" not in r_res.text
+
+        # 4. Primer intento del Cajero con $920 (faltan $80) -> pide reconteo SIN cerrar y SIN revelar $1,000
+        r_try1 = client.post(
+            "/api/checkout",
+            json={
+                "asistencia_id": "asist-1",
+                "monto_corte_caja": 920.0,
+                "fondo_inicial": 0.0,
+                "fecha_local": hoy,
+                "intento_corte": 1,
+                "validar_corte": True,
+            },
+            headers={"Authorization": f"Bearer {jwt_cajero}"},
+        )
+        assert r_try1.status_code == 200
+        assert r_try1.json()["cerrado"] is False
+        assert r_try1.json()["requiere_reconteo"] is True
+        assert "1000" not in r_try1.text
+
+        # 5. Segundo intento del Cajero con $950 (faltan $50) -> cierra, reporta faltante de $50 y audita para el Dueño
+        r_try2 = client.post(
+            "/api/checkout",
+            json={
+                "asistencia_id": "asist-1",
+                "monto_corte_caja": 950.0,
+                "fondo_inicial": 0.0,
+                "fecha_local": hoy,
+                "intento_corte": 2,
+                "nota_aclaracion": "Se dieron $50 de cambio extra",
+                "validar_corte": True,
+            },
+            headers={"Authorization": f"Bearer {jwt_cajero}"},
+        )
+        assert r_try2.status_code == 200
+        assert r_try2.json()["cerrado"] is True
+        assert r_try2.json()["faltante_detectado"] == 50.0
+        assert any("FALTANTE -$50.00" in b.get("detalle", "") for b in db.tables["bitacora_auditoria"])
+
+        # 6. Modo 'ciego_total': nunca reporta faltante al cajero aunque falte dinero
+        db.tables["asistencias"].append(
+            {"id": "asist-2", "organizacion_id": "org-1", "sucursal_id": "suc-1", "usuario_id": "usr-cajero", "hora_entrada": f"{hoy}T14:00:00", "hora_salida": None}
+        )
+        client.put(
+            "/api/caja/corte-config",
+            json={"modo_corte_caja": "ciego_total", "tolerancia_corte": 5},
+            headers={"Authorization": f"Bearer {jwt_dueno}"},
+        )
+        r_blind = client.post(
+            "/api/checkout",
+            json={
+                "asistencia_id": "asist-2",
+                "monto_corte_caja": 800.0,
+                "fecha_local": hoy,
+                "intento_corte": 1,
+                "validar_corte": True,
+            },
+            headers={"Authorization": f"Bearer {jwt_cajero}"},
+        )
+        assert r_blind.status_code == 200
+        assert r_blind.json()["cerrado"] is True
+        assert r_blind.json()["faltante_detectado"] is None
+    finally:
+        app.dependency_overrides.clear()
+

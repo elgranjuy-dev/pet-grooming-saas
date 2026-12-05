@@ -26,6 +26,7 @@ from backend.schemas.operativo import (
     CitaNoAsistioRequest,
     CitaUpdate,
     ClienteCreate,
+    CorteCajaConfigUpdate,
     EscaneoRequest,
     ExcepcionCreate,
     MascotaCreate,
@@ -41,6 +42,7 @@ from backend.schemas.operativo import (
     UsuarioUpdate,
 )
 from backend.services.autorizaciones import AutorizacionesService
+from backend.services.corte_config import CorteCajaConfigService
 from backend.services.cuotas import QuotaService, normalizar_nombre_plan
 from backend.services.disponibilidad import AvailabilityEngine
 from backend.services.notas import NotasOperativasService
@@ -1944,6 +1946,114 @@ def listar_caja(
     }
 
 
+def _calcular_totales_caja_dia(db: Client, org_id: str, suc_id: str, hoy_str: str) -> Dict[str, float]:
+    caja_repo = BranchRepository(db, "caja", org_id, suc_id)
+    movs = [
+        m
+        for m in caja_repo.get_all(order_by="fecha", desc=True)
+        if str(m.get("fecha") or "").startswith(hoy_str)
+    ]
+    efectivo = 0.0
+    tarjeta = 0.0
+    transferencia = 0.0
+    for m in movs:
+        monto = float(m.get("monto") or 0.0)
+        mp = str(m.get("metodo_pago") or "Efectivo").lower()
+        if "tarjeta" in mp:
+            tarjeta += monto
+        elif "transfer" in mp:
+            transferencia += monto
+        else:
+            efectivo += monto
+    return {
+        "efectivo": round(efectivo, 2),
+        "tarjeta": round(tarjeta, 2),
+        "transferencia": round(transferencia, 2),
+    }
+
+
+@router.get("/caja/corte-config")
+def obtener_corte_config(
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Devuelve la configuración activa del tipo de Corte de Caja de la sucursal."""
+    return CorteCajaConfigService.obtener_config(db, ctx.organizacion_id, ctx.sucursal_id)
+
+
+@router.put("/caja/corte-config")
+def actualizar_corte_config(
+    payload: CorteCajaConfigUpdate,
+    ctx: SessionContext = Depends(
+        require_any_activity([("cfg_horarios_plantilla", "operacion"), ("cfg_perfiles_permisos", "operacion")])
+    ),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """Permite a Dueño/Administrador elegir entre Corte Abierto, Ciego con Reconteo o 100% Ciego."""
+    org_id = ctx.organizacion_id
+    suc_id = validar_contexto_payload(ctx, payload.organizacion_id, payload.sucursal_id, db)
+    cfg = CorteCajaConfigService.actualizar_config(
+        db=db,
+        org_id=org_id,
+        suc_id=suc_id,
+        modo_corte_caja=payload.modo_corte_caja,
+        tolerancia_corte=payload.tolerancia_corte,
+    )
+    ctx.registrar_auditoria(
+        db=db,
+        sucursal_id=suc_id,
+        accion="CONFIG_CORTE_CAJA",
+        detalle=f"Modo de corte actualizado a '{cfg['modo_corte_caja']}' (tolerancia=${cfg['tolerancia_corte']})",
+    )
+    return {"config": cfg, "mensaje": f"Modo de corte actualizado a: {cfg['nombre_modo']}."}
+
+
+@router.get("/caja/resumen-corte-hoy")
+def obtener_resumen_corte_hoy(
+    fecha_local: Optional[str] = Query(default=None),
+    ctx: SessionContext = Depends(get_current_session),
+    db: Client = Depends(get_db),
+) -> Dict[str, Any]:
+    """
+    Devuelve el contexto para abrir el modal de Corte de Caja.
+    En modos ciegos (`ciego_reconteo` / `ciego_total`) para perfiles sin acceso a ingresos totales,
+    NUNCA envía el efectivo esperado al navegador para garantizar un conteo físico real.
+    """
+    hoy_str = (
+        fecha_local[:10]
+        if (fecha_local and len(fecha_local) >= 10)
+        else datetime.now().strftime("%Y-%m-%d")
+    )
+    cfg = CorteCajaConfigService.obtener_config(db, ctx.organizacion_id, ctx.sucursal_id)
+    puede_ver_totales = ctx.has_activity("caja_ver_ingresos_totales", "lectura")
+    es_modo_ciego = cfg["modo_corte_caja"] in ("ciego_reconteo", "ciego_total")
+    mostrar_esperados = (not es_modo_ciego) or puede_ver_totales
+
+    if mostrar_esperados:
+        totales = _calcular_totales_caja_dia(db, ctx.organizacion_id, ctx.sucursal_id, hoy_str)
+        return {
+            "fecha_referencia": hoy_str,
+            "modo_corte_caja": cfg["modo_corte_caja"],
+            "nombre_modo": cfg["nombre_modo"],
+            "tolerancia_corte": cfg["tolerancia_corte"],
+            "mostrar_esperados": True,
+            "efectivo_esperado": totales["efectivo"],
+            "tarjeta_hoy": totales["tarjeta"],
+            "transferencia_hoy": totales["transferencia"],
+        }
+
+    return {
+        "fecha_referencia": hoy_str,
+        "modo_corte_caja": cfg["modo_corte_caja"],
+        "nombre_modo": cfg["nombre_modo"],
+        "tolerancia_corte": cfg["tolerancia_corte"],
+        "mostrar_esperados": False,
+        "efectivo_esperado": None,
+        "tarjeta_hoy": None,
+        "transferencia_hoy": None,
+    }
+
+
 @router.post("/caja")
 def registrar_movimiento_caja(
     payload: CajaManualCreate,
@@ -2914,8 +3024,46 @@ def registrar_checkout(
         )
 
     monto_corte = float(payload.monto_corte_caja or 0.0)
-    if monto_corte != 0.0 and not ctx.has_activity("caja_corte_turno", "operacion"):
+    puede_corte = ctx.has_activity("caja_corte_turno", "operacion")
+    if monto_corte != 0.0 and not puede_corte:
         monto_corte = 0.0
+
+    hoy_str = (
+        payload.fecha_local[:10]
+        if (payload.fecha_local and len(payload.fecha_local) >= 10)
+        else datetime.now().strftime("%Y-%m-%d")
+    )
+    cfg_corte = CorteCajaConfigService.obtener_config(db, org_id, suc_id)
+    modo_corte = cfg_corte["modo_corte_caja"]
+    tolerancia = float(cfg_corte["tolerancia_corte"])
+    puede_ver_totales = ctx.has_activity("caja_ver_ingresos_totales", "lectura")
+
+    totales_hoy = _calcular_totales_caja_dia(db, org_id, suc_id, hoy_str)
+    fondo_ini = float(payload.fondo_inicial or 0.0)
+    esperado_total = round(fondo_ini + totales_hoy["efectivo"], 2)
+    diferencia = round(monto_corte - esperado_total, 2)
+    intento = int(payload.intento_corte or 1)
+    nota_aclaracion = str(payload.nota_aclaracion or "").strip()
+
+    # Modo 'ciego_reconteo': si hay diferencia en el 1er intento y es perfil operativo, pedir reconteo sin revelar cifra
+    if (
+        payload.validar_corte
+        and puede_corte
+        and not puede_ver_totales
+        and modo_corte == "ciego_reconteo"
+        and abs(diferencia) > tolerancia
+        and intento < 2
+    ):
+        return {
+            "cerrado": False,
+            "requiere_reconteo": True,
+            "modo_corte_caja": modo_corte,
+            "mensaje": (
+                "Tu conteo físico no coincide con el efectivo registrado hoy. "
+                "Vuelve a contar la gaveta y verifica si algún cobro quedó mal capturado "
+                "(por ejemplo Efectivo vs. Tarjeta) antes de confirmar."
+            ),
+        }
 
     asistencia_id = payload.asistencia_id
     if not asistencia_id and usuario_objetivo_id:
@@ -2956,17 +3104,46 @@ def registrar_checkout(
         },
     )
 
+    if abs(diferencia) <= tolerancia:
+        etiqueta_dif = "CUADRADO"
+    elif diferencia < 0:
+        etiqueta_dif = f"FALTANTE -${abs(diferencia):.2f}"
+    else:
+        etiqueta_dif = f"SOBRANTE +${diferencia:.2f}"
+
+    sufijo_nota = f" · Aclaración: {nota_aclaracion}" if nota_aclaracion else ""
     ctx.registrar_auditoria(
         db=db,
         sucursal_id=suc_id,
         accion="CHECKOUT_ASISTENCIA",
-        detalle=f"Salida de turno registrada (corte de caja=${monto_corte})",
+        detalle=(
+            f"Salida de turno [{modo_corte}] · Declarado=${monto_corte:.2f} | "
+            f"Esperado=${esperado_total:.2f} (Fondo=${fondo_ini:.2f} + EfecHoy=${totales_hoy['efectivo']:.2f}) | "
+            f"Resultado={etiqueta_dif}{sufijo_nota}"
+        ),
     )
 
-    return {
+    # En 'ciego_reconteo' (2do intento): informar FALTANTE al cajero para aclaración, manteniendo sobrantes solo en bitácora del Dueño
+    faltante_reportado = None
+    if modo_corte == "ciego_reconteo" and diferencia < -tolerancia:
+        faltante_reportado = round(abs(diferencia), 2)
+
+    resp_payload: Dict[str, Any] = {
+        "cerrado": True,
+        "requiere_reconteo": False,
+        "modo_corte_caja": modo_corte,
         "asistencia": actualizada,
+        "faltante_detectado": faltante_reportado,
         "mensaje": "Salida y corte de caja registrados correctamente.",
     }
+    if puede_ver_totales or modo_corte == "abierto":
+        resp_payload["conciliacion"] = {
+            "esperado_total": esperado_total,
+            "declarado": monto_corte,
+            "diferencia": diferencia,
+            "estado": etiqueta_dif,
+        }
+    return resp_payload
 
 
 # -------------------------------------------------------------------------
