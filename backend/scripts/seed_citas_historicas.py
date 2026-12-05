@@ -531,7 +531,7 @@ def seed_citas_historicas(
         org_id = str(org["id"])
         sucursales = (
             db.table("sucursales")
-            .select("id, nombre, activa")
+            .select("*")
             .eq("organizacion_id", org_id)
             .execute()
             .data
@@ -542,7 +542,7 @@ def seed_citas_historicas(
 
         usuarios = (
             db.table("usuarios_crm")
-            .select("id, sucursal_id, nombre, rol, activo")
+            .select("*")
             .eq("organizacion_id", org_id)
             .execute()
             .data
@@ -550,7 +550,7 @@ def seed_citas_historicas(
         )
         servicios_raw = (
             db.table("servicios_catalogo")
-            .select("sucursal_id, nombre, duracion_minutos, precio_base, activo")
+            .select("*")
             .eq("organizacion_id", org_id)
             .execute()
             .data
@@ -558,7 +558,7 @@ def seed_citas_historicas(
         )
         mascotas = (
             db.table("mascotas")
-            .select("id, cliente_id, nombre, raza, peso_kg, numero_navaja, estilo_corte, visitas_acumuladas")
+            .select("*")
             .eq("organizacion_id", org_id)
             .order("nombre")
             .execute()
@@ -706,7 +706,7 @@ def seed_citas_historicas(
                 try:
                     db.table("mascotas").update({"visitas_acumuladas": total_vis}).eq("id", mid).eq("organizacion_id", org_id).execute()
                 except Exception:
-                    pass
+                    break
 
         resumen["organizaciones_procesadas"] += 1
         resumen["citas_generadas"] += len(org_citas_nuevas)
