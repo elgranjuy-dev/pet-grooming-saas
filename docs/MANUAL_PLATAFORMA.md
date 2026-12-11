@@ -1,11 +1,11 @@
 # Manual Funcional, Operativo y de Seguridad — furgo.mx
 
 **Versión de la plataforma:** `v0.6.1`
-**Fecha de actualización:** 5 de diciembre de 2026
+**Fecha de actualización:** 11 de diciembre de 2026
 **Suite automatizada:** `53/53` pruebas aprobadas (`pytest backend/tests/ -v`)
 **Alcance:** Panel Operativo CRM Multi-Sucursal (incluyendo Retención Predictiva, Privacidad Financiera por Perfil, Corte de Caja Ciego con Reconteo y Cuaderno de Notas del Día), Consola Maestra Super Admin, Motor de Cuotas y Catálogo Dinámico de Planes/Add-ons, Google AdSense Freemium, Sitio Web Comercial (`/landing`, `/registro`, `/privacidad`, `/terminos`), Registro Público *Self-Service* Transaccional (`POST /api/saas/registro`) y Blindaje de Ciberseguridad (OWASP / NIST / ISO 27001 / PCI-DSS).
 
-> **Documento complementario para clientes finales:** Para capacitación práctica paso a paso de dueños de estéticas, recepcionistas, cajeros y estilistas, consultar `docs/GUIA_CAPACITACION_CLIENTES.md`.
+> **Documentos complementarios:** Para capacitación práctica paso a paso de clientes consultar `docs/GUIA_CAPACITACION_CLIENTES.md`; para despliegue cloud `docs/GUIA_MIGRACION_NUBE.md`; para traspaso rápido a agentes IA/desarrolladores `docs/HANDOFF_CONTEXTO_AGENTE.md`.
 
 ---
 
@@ -291,10 +291,10 @@ El detalle completo y la matriz auditable se mantienen en `docs/SEGURIDAD_CUMPLI
 | `v0.5.1` | Blindaje RBAC en backend, tokens temporales de Impersonate y aprobaciones remotas OTP (Tarea `2.2`). | 9/9 | Completado |
 | `v0.5.2` | Google AdSense exclusivo en Plan Freemium (medidas oficiales) y filtros Super Admin (Tarea `2.4`). | 19/19 | Completado |
 | `v0.5.3` | Catálogo dinámico editable de planes, suscripciones y add-ons + Migración SQL `001` (Tarea `3.1`). | 25/25 | Completado |
-| `v0.5.4` | Base de sitio web comercial Blue Heeler, 4 slots para diseños propios, `/registro`, `/privacidad` y `/terminos` (Tarea `3.1B`). | 31/31 | En revisión |
+| `v0.5.4` | Base de sitio web comercial Blue Heeler, 4 slots para diseños propios, `/registro`, `/privacidad` y `/terminos` (Tarea `3.1B`). | 31/31 | En revisión visual (3.1B) |
 | `v0.5.5` | Blindaje integral de ciberseguridad OWASP / NIST / ISO 27001 + Migración SQL `002` RLS. | 38/38 | Completado |
-| `v0.6.0` | Registro público *self-service* transaccional (`POST /api/saas/registro`, disponibilidad en vivo, rollback y auto-login — Tarea `3.2`). | 46/46 | En revisión (PR #15) |
-| **`v0.6.1`** *(Actual)* | **Retención predictiva en Dashboard, privacidad financiera por perfil (`caja_ver_ingresos_totales`), Corte de Caja Ciego con Reconteo por defecto (Migración `004`), Cuaderno Flotante de Notas con filtros dinámicos y supervisión total del Dueño (Migración `003`), buscador dinámico Super Admin, login neutro, generador histórico >= 1 año y Guía de Capacitación de Clientes.** | **53/53** | **Completado (PR #15)** |
+| `v0.6.0` | Registro público *self-service* transaccional (`POST /api/saas/registro`, disponibilidad en vivo, rollback y auto-login — Tarea `3.2`). | 46/46 | Completado |
+| **`v0.6.1`** *(Actual)* | **Retención predictiva en Dashboard, privacidad financiera por perfil (`caja_ver_ingresos_totales`), Corte de Caja Ciego con Reconteo por defecto (Migración `004`), Cuaderno Flotante de Notas con filtros dinámicos y supervisión total del Dueño (Migración `003`), buscador dinámico Super Admin, login neutro, generador histórico >= 1 año, Guía de Capacitación de Clientes, Guía de Migración Cloud y Contexto Maestro de Traspaso.** | **53/53** | **Completado** |
 | `v0.7.0` *(Siguiente)* | Pasarela de pagos recurrentes (Stripe México / Mercado Pago) + webhooks firmados (Tarea `3.3`). | — | Pendiente |
 | `v0.9.0` | Despliegue cloud en producción (`furgo.mx` en Vercel + FastAPI en Render/Railway + Supabase RLS — Tareas `4.1`–`4.3`). | — | Pendiente |
 | `v1.0.0` | Aprobación Google AdSense, piloto beta con 5–10 estéticas reales y lanzamiento comercial (Tareas `4.4` y Fase 5). | — | Pendiente |

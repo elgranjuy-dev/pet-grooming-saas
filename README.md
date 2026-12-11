@@ -10,11 +10,13 @@ Plataforma CRM SaaS **multi-tenant** y **multi-sucursal** para la gestión integ
 
 | Documento | Audiencia | Propósito |
 | :--- | :--- | :--- |
+| **[docs/HANDOFF_CONTEXTO_AGENTE.md](./docs/HANDOFF_CONTEXTO_AGENTE.md)** | Agentes IA / Nuevos Desarrolladores | Contexto maestro consolidado (`v0.6.1`) con arquitectura, reglas de negocio, variables `.env`, migraciones, mapa documental y siguientes pasos. |
 | **[docs/MANUAL_PLATAFORMA.md](./docs/MANUAL_PLATAFORMA.md)** | Dueño del SaaS, Equipo Técnico, Inversores / *Due Diligence* | Manual funcional, arquitectura multi-tenant, módulos CRM, Super Admin, referencia API completa, migraciones SQL y mapa de versiones. |
 | **[docs/GUIA_CAPACITACION_CLIENTES.md](./docs/GUIA_CAPACITACION_CLIENTES.md)** | Clientes (Dueños, Administradores, Recepcionistas, Cajeros y Estilistas) | Guía práctica de capacitación paso a paso para arrancar una estética en 15 minutos, operar el día a día y capacitar al personal. |
 | **[docs/SEGURIDAD_CUMPLIMIENTO.md](./docs/SEGURIDAD_CUMPLIMIENTO.md)** | Auditoría, Cumplimiento y *Due Diligence* | Matriz OWASP Top 10, NIST SP 800-63B, PCI-DSS v4.0 (SAQ-A), ISO/IEC 27001, LFPDPPP, checklist de producción e historial de auditorías. |
+| **[docs/GUIA_MIGRACION_NUBE.md](./docs/GUIA_MIGRACION_NUBE.md)** | DevOps / Despliegue Fase 4 | Guía técnica actualizada a `v0.6.1` para desplegar Supabase + Render/Railway + Vercel/Cloudflare Pages, DNS y rollback. |
 | **[CHANGELOG.md](./CHANGELOG.md)** | Todo el equipo | Bitácora cronológica detallada de cada versión desde `v0.1.0` hasta `v0.6.1`. |
-| **[landing/assets/README_DISENOS.md](./landing/assets/README_DISENOS.md)** | Diseño y Marketing | Especificación de los 4 espacios reservados (`data-design-slot`) para insertar diseños propios en `/landing/` sin editar código. |
+| **[landing/README.md](./landing/README.md)** y **[landing/assets/README_DISENOS.md](./landing/assets/README_DISENOS.md)** | Diseño y Marketing | Documentación del sitio comercial Blue Heeler, `/registro`, legales y los 4 espacios reservados (`data-design-slot`) para diseños propios. |
 
 ---
 

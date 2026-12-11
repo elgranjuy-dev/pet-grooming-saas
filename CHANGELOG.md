@@ -12,12 +12,13 @@ Todos los cambios notables en este proyecto serán documentados en este archivo.
 - **Buscador Dinámico Visible de Clientes SaaS en Super Admin (`frontend/superadmin.html`, `frontend/js/SuperAdminApp.js`):** Caja de búsqueda permanente en el encabezado del Directorio de Clientes SaaS con limpieza `×` y tecla `Esc`, filtrando por nombre, correo, plan, estado y sucursales.
 - **Generador Idempotente de Historial de Citas >= 1 Año (`backend/scripts/seed_citas_historicas.py`, `backend/tests/test_seed_citas_historicas.py`):** Script reproducible con 8 arquetipos de frecuencia (estructuradas y aleatorias), caja histórica sincronizada y banderas `--todas`, `--reset` y `--dry-run`.
 - **Guía de Capacitación y Operación Diaria para Clientes (`docs/GUIA_CAPACITACION_CLIENTES.md`):** Manual práctico no técnico por rol (Dueño, Administrador, Recepcionista, Cajero, Estilista) para onboarding de estéticas clientes y soporte comercial.
+- **Kit de Traspaso y Migración Cloud (`docs/HANDOFF_CONTEXTO_AGENTE.md`, `docs/GUIA_MIGRACION_NUBE.md`):** Documento maestro consolidado para onboarding de agentes IA/desarrolladores y guía actualizada de despliegue a producción (reemplazando el borrador `v0.5.0` de PR #1).
 - **Suite Automatizada Ampliada (`53/53` pruebas):** Nuevas suites `backend/tests/test_predicciones.py`, `backend/tests/test_seed_citas_historicas.py` y `backend/tests/test_visibilidad_ingresos_y_notas.py`.
 
 ### Changed
 - `frontend/superadmin.html` y `frontend/js/SuperAdminApp.js`: Eliminación del botón `+ Freemium Demo` de la interfaz visual de Super Admin (manteniendo la herramienta limpia para operación comercial).
 - `backend/main.py`: Actualización de versión de la API y `/api/health` a `0.6.1`.
-- `README.md`, `docs/MANUAL_PLATAFORMA.md`, `docs/SEGURIDAD_CUMPLIMIENTO.md` y documentación maestra en Google Drive / Proyoh: Sincronización documental integral a `v0.6.1` (53/53 pruebas automatizadas).
+- `README.md`, `landing/README.md`, `docs/MANUAL_PLATAFORMA.md`, `docs/SEGURIDAD_CUMPLIMIENTO.md` y documentación maestra en Google Drive / Proyoh: Sincronización documental integral a `v0.6.1` (puerto local `8001`, 53/53 pruebas automatizadas y merge a `main`).
 
 ### Fixed
 - `backend/routers/auth.py` y `frontend/js/App.js`: Eliminación del respaldo que mostraba el nombre de la primera estética registrada cuando se accede a `/` sin subdominio, garantizando pantalla de inicio neutra (`furgo.mx`).

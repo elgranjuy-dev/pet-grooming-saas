@@ -1,7 +1,7 @@
 # Bitácora de Ciberseguridad y Cumplimiento — furgo.mx
 
 **Versión auditada:** `v0.6.1`
-**Última actualización:** 5 de diciembre de 2026
+**Última actualización:** 11 de diciembre de 2026
 **Estándares de referencia:** OWASP Top 10 (2021) / ASVS, NIST SP 800-63B, PCI-DSS v4.0 (SAQ-A), ISO/IEC 27001 y LFPDPPP (México).
 **Suite automatizada de verificación:** `53/53` pruebas aprobadas (`pytest backend/tests/ -v`, incluyendo `test_rbac_security.py`, `test_security_hardening.py`, `test_registro_self_service.py`, `test_predicciones.py`, `test_visibilidad_ingresos_y_notas.py` y `test_seed_citas_historicas.py`).
 
@@ -66,8 +66,9 @@
    - `backend/scripts/migrations/002_rls_multitenant_iso27001.sql`
    - `backend/scripts/migrations/003_notas_operativas.sql`
    - `backend/scripts/migrations/004_corte_caja_ciego.sql`
-3. Activar respaldos diarios automáticos (PITR / Daily Backups) en Supabase y HTTPS forzado con SSL en Vercel + Render/Railway.
-4. En Tarea `3.3`, configurar `STRIPE_WEBHOOK_SECRET` (o secreto de firma de Mercado Pago) y probar eventos en *sandbox*.
+3. Retirar los valores precargados de desarrollo (`value="elgranjuy@gmail.com"`, `value="superadmin1234"` y la leyenda de credenciales por defecto) en `#form-sa-login` dentro de `frontend/superadmin.html` antes de publicar en la nube.
+4. Activar respaldos diarios automáticos (PITR / Daily Backups) en Supabase y HTTPS forzado con SSL en Vercel + Render/Railway (ver `docs/GUIA_MIGRACION_NUBE.md`).
+5. En Tarea `3.3`, configurar `STRIPE_WEBHOOK_SECRET` (o secreto de firma de Mercado Pago) y probar eventos en *sandbox*.
 
 ---
 
