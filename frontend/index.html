@@ -369,7 +369,7 @@
               <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="bg-slate-50 rounded-xl p-3 border border-slate-200/80">
                   <div class="flex items-center justify-between text-[11px] font-semibold text-slate-500">
-                    <span>Ingresos de Sucursal</span>
+                    <span id="kpi-ingresos-label">Ingresos de Sucursal</span>
                     <i class="fa-solid fa-sack-dollar text-emerald-600 text-sm"></i>
                   </div>
                   <p id="kpi-ingresos-totales" class="text-xl font-extrabold text-slate-900 mt-1">$0.00</p>
@@ -403,6 +403,78 @@
                   <p class="text-[11px] text-amber-600">Productos bajo stock mínimo</p>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <!-- Bloque 1B: Predicción Inteligente de Próximas Citas (Retención Proactiva) -->
+          <div class="module-widget lg:col-span-12 bg-white rounded-2xl p-4 border border-slate-200 shadow-sm" data-widget-id="dash-predicciones-citas">
+            <div draggable="true" class="widget-header flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+              <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 class="widget-title text-xs font-bold text-slate-800 flex items-center">
+                  <span class="widget-drag-handle w-6 h-6 rounded-md bg-slate-100 hover:bg-blue-50 text-slate-400 hover:text-blue-600 mr-2 inline-flex items-center justify-center transition shrink-0" title="Arrastra desde aquí para mover y ordenar este bloque"><i class="fa-solid fa-grip-vertical text-xs"></i></span><i class="fa-solid fa-wand-magic-sparkles text-indigo-600 mr-1.5"></i>Predicción de Próximas Citas (Clientes por Contactar)
+                </h3>
+                <span id="dash-pred-total-badge" class="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-extrabold">0 oportunidades</span>
+                <span id="dash-pred-ingreso-badge" class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-extrabold">Est. $0 MXN</span>
+              </div>
+              <div class="widget-actions flex items-center gap-1.5 shrink-0 ml-auto">
+                <div class="widget-window-controls flex items-center gap-1 pl-1">
+                  <button type="button" class="widget-minimize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Minimizar / Expandir bloque">
+                    <i class="fa-solid fa-minus text-xs pointer-events-none"></i>
+                  </button>
+                  <button type="button" class="widget-maximize-btn w-7 h-7 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-600 hover:text-indigo-700 border border-slate-200/80 flex items-center justify-center transition shrink-0" title="Maximizar bloque a pantalla completa">
+                    <i class="fa-solid fa-expand text-xs pointer-events-none"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="widget-body pt-3 space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar predicciones por urgencia">
+                  <button type="button" data-pred-filter="todas"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-indigo-600 text-white border-indigo-600">
+                    Todas <span data-pred-count="todas" class="opacity-80">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="esta_semana"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-amber-400">
+                    <i class="fa-solid fa-fire text-amber-500 mr-1"></i>Esta semana <span data-pred-count="esta_semana" class="opacity-75">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="vencida"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-rose-400">
+                    <i class="fa-solid fa-clock text-rose-500 mr-1"></i>Atrasadas <span data-pred-count="vencida" class="opacity-75">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="proximos_15"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-blue-400">
+                    Próx. 15 días <span data-pred-count="proximos_15" class="opacity-75">(0)</span>
+                  </button>
+                  <button type="button" data-pred-filter="regulares"
+                    class="dash-pred-filter-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border transition cursor-pointer bg-white text-slate-700 border-slate-200 hover:border-emerald-400">
+                    <i class="fa-solid fa-check-double text-emerald-600 mr-1"></i>Solo regulares <span data-pred-count="regulares" class="opacity-75">(0)</span>
+                  </button>
+                </div>
+
+                <div class="relative w-full sm:w-56">
+                  <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-2.5 top-2 pointer-events-none"></i>
+                  <input id="dash-pred-search" type="search" autocomplete="off"
+                    placeholder="Buscar cliente, mascota o servicio..."
+                    class="w-full pl-7 pr-2.5 py-1 rounded-lg border border-slate-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                </div>
+              </div>
+
+              <div class="overflow-x-auto max-h-72 overflow-y-auto">
+                <table class="w-full text-left border-collapse">
+                  <thead>
+                    <tr class="border-b border-slate-200 text-[10px] uppercase text-slate-400">
+                      <th class="py-1.5 px-2.5">Cliente / Mascota</th>
+                      <th class="py-1.5 px-2.5">Frecuencia y Patrón</th>
+                      <th class="py-1.5 px-2.5">Última → Estimada</th>
+                      <th class="py-1.5 px-2.5">Servicio Sugerido</th>
+                      <th class="py-1.5 px-2.5 text-right">Contactar / Agendar</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dashboard-predicciones-tbody"></tbody>
+                </table>
+              </div>
+              <p id="dash-pred-footnote" class="text-[11px] text-slate-400"></p>
             </div>
           </div>
 
@@ -1205,6 +1277,32 @@
             </div>
 
             <div class="widget-body pt-4 space-y-4">
+              <!-- Regla de Corte de Caja de la Sucursal -->
+              <form id="form-corte-config" class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div class="space-y-0.5 min-w-0">
+                  <p class="font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <i class="fa-solid fa-cash-register text-indigo-600"></i>
+                    <span>Modo de Corte de Caja de la Sucursal</span>
+                  </p>
+                  <p id="cfg-modo-corte-desc" class="text-[11px] text-slate-500">
+                    Define si el cajero ve el efectivo esperado antes de contar o realiza conteo ciego.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="cfg-modo-corte-caja" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-800">
+                    <option value="ciego_reconteo">Corte Ciego con Reconteo y Aviso (Recomendado)</option>
+                    <option value="abierto">Corte Abierto (ve totales esperados)</option>
+                    <option value="ciego_total">Corte 100% Ciego (solo auditoría Dueño)</option>
+                  </select>
+                  <label class="font-semibold text-slate-600">Tolerancia ($):</label>
+                  <input id="cfg-tolerancia-corte" type="number" min="0" max="500" step="1" value="5"
+                    class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-center font-mono font-bold" />
+                  <button type="submit" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition cursor-pointer">
+                    Guardar Corte
+                  </button>
+                </div>
+              </form>
+
               <div class="overflow-x-auto">
                 <table class="w-full text-left border-collapse">
                   <thead>
@@ -1978,7 +2076,11 @@
       </div>
 
       <form id="form-corte-caja-turno" class="p-5 space-y-4 text-xs">
-        <div class="grid grid-cols-3 gap-2.5">
+        <div id="corte-modo-ciego-banner" class="hidden p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-[11px] leading-relaxed"></div>
+
+        <div id="corte-reconteo-alerta" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 font-semibold text-xs leading-relaxed"></div>
+
+        <div id="corte-esperados-grid" class="grid grid-cols-3 gap-2.5">
           <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
             <span class="text-[10px] font-extrabold uppercase text-emerald-700 block">Efectivo Esperado</span>
             <p id="corte-efectivo-esperado" class="text-base font-black text-emerald-900 mt-0.5">$0.00</p>
@@ -2010,6 +2112,15 @@
             </div>
           </div>
 
+          <div id="corte-nota-aclaracion-wrap" class="hidden">
+            <label for="corte-nota-aclaracion" class="block text-[11px] font-extrabold text-amber-900 mb-1">
+              Nota de aclaración para el Dueño (opcional)
+            </label>
+            <input id="corte-nota-aclaracion" type="text" maxlength="250"
+              placeholder="Ej. Un cobro se registró como efectivo pero fue tarjeta / faltante en cambio..."
+              class="w-full rounded-xl border border-amber-300 bg-white px-3 py-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-amber-500" />
+          </div>
+
           <div id="corte-diferencia-box" class="p-2.5 rounded-xl bg-emerald-100/80 border border-emerald-300 flex items-center justify-between">
             <span class="font-extrabold text-slate-800">Diferencia en Arqueo de Efectivo:</span>
             <span id="corte-diferencia-valor" class="font-mono font-black text-sm text-emerald-800">$0.00 (Cuadre exacto)</span>
@@ -2021,7 +2132,7 @@
             class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition">
             Volver al Panel
           </button>
-          <button type="submit"
+          <button id="btn-submit-corte-caja" type="submit"
             class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow transition cursor-pointer">
             <i class="fa-solid fa-door-open mr-1"></i>Confirmar Corte y Cerrar Turno
           </button>
@@ -2273,7 +2384,212 @@
     </div>
   </div>
 
+  <!-- =====================================================================
+       BOTÓN FLOTANTE ARRASTRABLE DE NOTAS DEL DÍA (ESQUINA INFERIOR DERECHA)
+  ====================================================================== -->
+  <button id="fab-notas-dia" type="button"
+    title="Notas del Día (haz clic para abrir en pantalla completa o arrastra para mover)"
+    class="hidden fixed right-5 bottom-5 z-40 h-12 px-4 rounded-full bg-slate-900 hover:bg-indigo-600 text-white shadow-xl shadow-slate-900/30 border border-white/15 flex items-center gap-2 cursor-grab active:cursor-grabbing select-none touch-none transition-colors">
+    <i class="fa-solid fa-note-sticky text-amber-300 text-sm"></i>
+    <span class="text-xs font-extrabold tracking-wide">Notas</span>
+    <span id="fab-notas-badge" class="hidden min-w-[20px] h-5 px-1.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black flex items-center justify-center">0</span>
+  </button>
+
+  <!-- =====================================================================
+       MODAL PANTALLA COMPLETA: NOTAS DEL DÍA (PERSONALES VS PÚBLICAS)
+  ====================================================================== -->
+  <div id="modal-notas-dia" class="hidden fixed inset-0 z-50 bg-slate-100 flex flex-col">
+    <!-- Cabecera superior -->
+    <header class="bg-slate-900 text-white px-4 md:px-6 py-3.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/30 text-amber-300 flex items-center justify-center">
+          <i class="fa-solid fa-note-sticky text-base"></i>
+        </div>
+        <div>
+          <h2 class="text-sm md:text-base font-extrabold leading-tight">Cuaderno de Notas del Día</h2>
+          <p class="text-[11px] text-slate-300">Alterna entre notas personales privadas y notas públicas permanentes visibles por perfil.</p>
+        </div>
+      </div>
+
+      <!-- Switch Personal vs Pública -->
+      <div class="inline-flex items-center p-1 rounded-xl bg-white/10 border border-white/10 gap-1" role="tablist" aria-label="Tipo de notas">
+        <button id="notas-switch-personal" type="button" role="tab"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer bg-slate-900 text-white shadow-sm">
+          <i class="fa-solid fa-user-lock"></i>
+          <span>Personales</span>
+          <span id="notas-count-personal" class="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-extrabold">0</span>
+        </button>
+        <button id="notas-switch-publica" type="button" role="tab"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+          <i class="fa-solid fa-globe"></i>
+          <span>Públicas</span>
+          <span id="notas-count-publica" class="px-1.5 py-0.2 rounded-full bg-white/20 text-[10px] font-extrabold">0</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <input id="notas-fecha-input" type="date"
+          class="rounded-xl bg-slate-800 border border-slate-700 text-white text-xs font-semibold px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        <button id="btn-cerrar-modal-notas" type="button" title="Cerrar (Esc)"
+          class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+          <span class="hidden sm:inline">Cerrar</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Cuerpo en pantalla completa (Editor amplio a la izquierda + Registro de notas a la derecha) -->
+    <div class="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+      <!-- Editor de escritura -->
+      <section class="lg:col-span-6 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 p-5 md:p-7 flex flex-col overflow-y-auto">
+        <form id="form-nueva-nota-dia" class="flex-1 flex flex-col gap-4">
+          <div id="notas-aviso-privacidad" class="rounded-xl bg-slate-100 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-700 flex items-center gap-2">
+            <i class="fa-solid fa-user-lock text-slate-600"></i>
+            <span><strong>Nota Personal:</strong> Tus compañeros no pueden verla (solo el <strong>Dueño</strong> tiene vista de supervisión en solo lectura). Solo tú puedes editarla o eliminarla.</span>
+          </div>
+
+          <div id="notas-aviso-inmutable" class="hidden rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+            <i class="fa-solid fa-lock text-amber-600"></i>
+            <span><strong>Nota Pública (Permanente):</strong> Quedará registrada de forma permanente y <strong>no podrá editarse ni eliminarse</strong> después de guardar.</span>
+          </div>
+
+          <!-- Selector de perfiles visibles (solo cuando el switch está en Públicas) -->
+          <div id="notas-perfiles-selector" class="hidden rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-3.5 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
+                <i class="fa-solid fa-users-viewfinder mr-1"></i>Perfiles que pueden ver esta nota *
+              </span>
+              <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-indigo-700 cursor-pointer select-none">
+                <input id="notas-check-todos-perfiles" type="checkbox" class="rounded text-indigo-600 focus:ring-indigo-500" />
+                <span>Seleccionar todos</span>
+              </label>
+            </div>
+            <div id="notas-perfiles-grid" class="flex flex-wrap gap-2"></div>
+          </div>
+
+          <div>
+            <label for="notas-titulo-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Título breve (opcional)
+            </label>
+            <input id="notas-titulo-input" type="text" maxlength="140"
+              placeholder="Ej. Pendiente proveedor de shampoo / Revisar secadora #2..."
+              class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+
+          <div class="flex-1 flex flex-col min-h-[220px]">
+            <label for="notas-contenido-input" class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+              Escribe tu nota *
+            </label>
+            <textarea id="notas-contenido-input" required maxlength="4000"
+              placeholder="Escribe aquí los detalles importantes del día..."
+              class="flex-1 w-full rounded-2xl border border-slate-300 p-4 text-sm text-slate-800 leading-relaxed resize-none focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button id="btn-notas-cancelar-edicion" type="button"
+              class="hidden px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition cursor-pointer">
+              Cancelar edición
+            </button>
+            <button id="btn-notas-guardar" type="submit"
+              class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold shadow-sm transition cursor-pointer">
+              <i class="fa-solid fa-floppy-disk mr-1.5"></i>Guardar Nota Personal
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Bitácora / Lista de notas con búsqueda y filtro dinámico -->
+      <section class="lg:col-span-6 p-5 md:p-7 flex flex-col overflow-hidden bg-slate-50">
+        <div class="space-y-3 mb-4 shrink-0">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+              <h3 id="notas-lista-titulo" class="text-xs font-extrabold uppercase tracking-wider text-slate-500 truncate">
+                Notas registradas en esta fecha
+              </h3>
+              <span id="notas-resultados-count" class="px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-extrabold shrink-0">0</span>
+            </div>
+
+            <div class="flex items-center gap-2 w-full sm:w-auto">
+              <div class="relative flex-1 sm:w-64">
+                <i class="fa-solid fa-magnifying-glass text-slate-400 text-[11px] absolute left-3 top-2.5 pointer-events-none"></i>
+                <input id="notas-busqueda-input" type="text" autocomplete="off"
+                  placeholder="Buscar por texto, autor, perfil o fecha..."
+                  class="w-full pl-8 pr-7 py-1.5 rounded-xl border border-slate-300 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+                <button id="btn-notas-clear-search" type="button" title="Limpiar búsqueda (Esc)"
+                  class="hidden absolute right-2 top-1.5 w-5 h-5 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition cursor-pointer">
+                  <i class="fa-solid fa-xmark text-[11px]"></i>
+                </button>
+              </div>
+
+              <button id="btn-notas-toggle-filtros" type="button" aria-expanded="false"
+                class="px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition shrink-0 cursor-pointer">
+                <i class="fa-solid fa-sliders text-[11px] text-indigo-600"></i>
+                <span>Filtros</span>
+                <span id="notas-filtros-badge" class="hidden min-w-[18px] h-[18px] px-1 rounded-full bg-indigo-600 text-white text-[10px] font-extrabold flex items-center justify-center">0</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Panel colapsable de filtros dinámicos (disponible en todos los perfiles) -->
+          <div id="notas-filtros-panel" class="hidden rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                <i class="fa-regular fa-calendar mr-1 text-indigo-500"></i>Rango de fechas
+              </span>
+              <div class="inline-flex flex-wrap items-center gap-1" role="group" aria-label="Rango de fechas">
+                <button type="button" data-notas-rango="dia"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-indigo-600 text-white shadow-sm">
+                  Esta fecha
+                </button>
+                <button type="button" data-notas-rango="7d"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  Últimos 7 días
+                </button>
+                <button type="button" data-notas-rango="30d"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  Últimos 30 días
+                </button>
+                <button type="button" data-notas-rango="todas"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer bg-slate-100 text-slate-600 hover:bg-slate-200">
+                  Todas
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center pt-2 border-t border-slate-100">
+              <div class="sm:col-span-5">
+                <label for="notas-filter-rol" class="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                  Perfil del autor
+                </label>
+                <select id="notas-filter-rol"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="todos">Todos los perfiles</option>
+                </select>
+              </div>
+
+              <div class="sm:col-span-4 pt-3 sm:pt-4">
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+                  <input id="notas-filter-solo-mias" type="checkbox" class="rounded text-indigo-600 focus:ring-indigo-500" />
+                  <span>Solo mis notas</span>
+                </label>
+              </div>
+
+              <div class="sm:col-span-3 flex sm:justify-end pt-1 sm:pt-4">
+                <button id="btn-notas-limpiar-filtros" type="button"
+                  class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition cursor-pointer">
+                  <i class="fa-solid fa-rotate-left mr-1"></i>Limpiar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="notas-lista-container" class="flex-1 overflow-y-auto space-y-3 pr-1"></div>
+      </section>
+    </div>
+  </div>
+
   <!-- Controlador Principal POO (ES Module) -->
-  <script type="module" src="./js/App.js?v=0.9.14"></script>
+  <script type="module" src="./js/App.js?v=0.9.18"></script>
 </body>
 </html>

@@ -2,6 +2,40 @@
 
 Todos los cambios notables en este proyecto serán documentados en este archivo.
 
+## [v0.6.1] - 2026-12-05 - Retención Predictiva, Privacidad Financiera, Corte Ciego con Reconteo y Notas del Día
+
+### Added
+- **Motor Predictivo de Próximas Citas y Retención Proactiva (`backend/services/predicciones.py`, `frontend/js/views/DashboardView.js`, `frontend/index.html`, `backend/tests/test_predicciones.py`):** Servicio POO `PredictionService` que analiza el historial de citas completadas por mascota para estimar cadencia personalizada, fecha probable de siguiente visita y nivel de urgencia (`vencida`, `esta_semana`, `proxima`, `estable`). Integrado en `GET /api/dashboard` (respetando enmascaramiento telefónico RBAC) y widget interactivo arrastrable/minimizable `dash-predicciones-citas` con filtros por estado, búsqueda instantánea, botón **WhatsApp 1-Click**, copia de recordatorio y acceso directo a agendar.
+- **Control de Privacidad Financiera por Perfil (`caja_ver_ingresos_totales`):** Nuevo permiso RBAC en `backend/services/perfiles_permisos.py` (`Dueño` y `Administrador`: `edicion_total`; `Recepcionista`, `Cajero` y `Estilista`: `sin_acceso`). Enforced en servidor en `GET /api/dashboard` (sustituyendo acumulados históricos por métricas exclusivas de hoy) y `GET /api/caja` (restringiendo movimientos visibles al día en curso) con actualización reactiva de tarjetas en `DashboardView.js` e `InventarioCajaView.js`.
+- **Corte de Caja Configurable con Modo `Ciego con Reconteo` por Defecto (`backend/services/corte_config.py`, `backend/scripts/migrations/004_corte_caja_ciego.sql`):** Tres modos configurables desde **Configuración y Personal** (`abierto`, `ciego_reconteo` como valor predeterminado en todas las capas y `ciego_total`), endpoints `GET/PUT /api/caja/corte-config` y `GET /api/caja/resumen-corte-hoy`, y lógica de 2 intentos en `POST /api/checkout`: en `ciego_reconteo`, si hay diferencia en el 1er intento solicita reconteo sin revelar el monto esperado; en el 2º intento notifica al cajero únicamente si existe **faltante** (para corrección/reposición en el momento) mientras conserva cualquier **sobrante** en auditoría confidencial para el Dueño.
+- **Cuaderno Flotante Arrastrable de Notas del Día en Pantalla Completa (`backend/services/notas.py`, `backend/scripts/migrations/003_notas_operativas.sql`, `frontend/js/core/NotasDelDiaManager.js`, `frontend/index.html`):** Botón flotante arrastrable (`#fab-notas-dia`, posición persistente) accesible desde cualquier vista del CRM con modal en pantalla completa (`#modal-notas-dia`), switch entre **Notas Personales** (editables/eliminables por su autor, ocultas a compañeros) y **Notas Públicas Permanentes** (inmutables con selección de perfiles visibles), selector de fecha, **búsqueda instantánea sin acentos + botón `Filtros` dinámico** (rangos `Esta fecha`, `Últimos 7 días`, `Últimos 30 días`, `Todas`; filtro por perfil del autor y `Solo mis notas`) disponible en todos los perfiles, y **supervisión total del `Dueño` en modo solo lectura** sobre todas las notas de la sucursal (incluyendo personales).
+- **Buscador Dinámico Visible de Clientes SaaS en Super Admin (`frontend/superadmin.html`, `frontend/js/SuperAdminApp.js`):** Caja de búsqueda permanente en el encabezado del Directorio de Clientes SaaS con limpieza `×` y tecla `Esc`, filtrando por nombre, correo, plan, estado y sucursales.
+- **Generador Idempotente de Historial de Citas >= 1 Año (`backend/scripts/seed_citas_historicas.py`, `backend/tests/test_seed_citas_historicas.py`):** Script reproducible con 8 arquetipos de frecuencia (estructuradas y aleatorias), caja histórica sincronizada y banderas `--todas`, `--reset` y `--dry-run`.
+- **Guía de Capacitación y Operación Diaria para Clientes (`docs/GUIA_CAPACITACION_CLIENTES.md`):** Manual práctico no técnico por rol (Dueño, Administrador, Recepcionista, Cajero, Estilista) para onboarding de estéticas clientes y soporte comercial.
+- **Kit de Traspaso y Migración Cloud (`docs/HANDOFF_CONTEXTO_AGENTE.md`, `docs/GUIA_MIGRACION_NUBE.md`):** Documento maestro consolidado para onboarding de agentes IA/desarrolladores y guía actualizada de despliegue a producción (reemplazando el borrador `v0.5.0` de PR #1).
+- **Suite Automatizada Ampliada (`53/53` pruebas):** Nuevas suites `backend/tests/test_predicciones.py`, `backend/tests/test_seed_citas_historicas.py` y `backend/tests/test_visibilidad_ingresos_y_notas.py`.
+
+### Changed
+- `frontend/superadmin.html` y `frontend/js/SuperAdminApp.js`: Eliminación del botón `+ Freemium Demo` de la interfaz visual de Super Admin (manteniendo la herramienta limpia para operación comercial).
+- `backend/main.py`: Actualización de versión de la API y `/api/health` a `0.6.1`.
+- `README.md`, `landing/README.md`, `docs/MANUAL_PLATAFORMA.md`, `docs/SEGURIDAD_CUMPLIMIENTO.md` y documentación maestra en Google Drive / Proyoh: Sincronización documental integral a `v0.6.1` (puerto local `8001`, 53/53 pruebas automatizadas y merge a `main`).
+
+### Fixed
+- `backend/routers/auth.py` y `frontend/js/App.js`: Eliminación del respaldo que mostraba el nombre de la primera estética registrada cuando se accede a `/` sin subdominio, garantizando pantalla de inicio neutra (`furgo.mx`).
+- `backend/scripts/seed_citas_historicas.py`: Cambio a `select("*")` en consulta de `mascotas` para compatibilidad con esquemas Supabase que calculan `visitas_acumuladas` dinámicamente.
+
+## [v0.6.0] - 2026-12-04 - Registro Público Self-Service Transaccional (Tarea 3.2)
+
+### Added
+- `backend/services/registro.py` y `backend/schemas/saas.py`: Servicio POO `RegistroSelfService` y esquema Pydantic `SaasRegistroRequest` con validación estricta de nombre, subdominio DNS reservado/único, correo, contraseña (>=8 caracteres), PIN de 4 dígitos y consentimiento legal obligatorio (`acepta_legales: true`).
+- `backend/routers/saas.py`: Endpoints públicos `GET /api/saas/registro/disponibilidad` (verificación en tiempo real de subdominio y correo con sugerencia automática y rate limit de 30 req/min sin filtrar otros tenants) y `POST /api/saas/registro` (`HTTP 201 Created`, rate limit anti-spam de 3/min y 10/h por IP) que aprovisiona en una sola operación transaccional con rollback automático: organización con hash **PBKDF2-HMAC-SHA256 (600,000 iteraciones)** y `acepto_terminos_en` / `version_terminos`, `Sucursal Matriz`, usuario `Dueño` con PIN, `agenda_config`, `agenda_plantilla_semanal` (7 días), `servicios_catalogo` (3 servicios semilla), `suscripciones` y registro `REGISTRO_SELF_SERVICE` en `bitacora_auditoria`, emitiendo JWT operativo inmediato.
+- `backend/tests/test_registro_self_service.py`: Suite automatizada de 8 pruebas validando disponibilidad en vivo, alta *end-to-end* (<10s) en Freemium (con AdSense activo) y Pro anual (sin anuncios), conflictos HTTP `409` (`SUBDOMAIN_UNAVAILABLE` / `EMAIL_ALREADY_REGISTERED`), validaciones HTTP `422`, rollback transaccional ante fallo en sucursal, respaldo si migración `002` aún no aplica y rate limiting anti-spam HTTP `429`.
+
+### Changed
+- `landing/js/registro.js`, `landing/registro.html` y `landing/css/styles.css`: Conexión en vivo al backend transaccional (`/api/saas/registro/disponibilidad` con verificación *debounced* y sugerencia clicable, soporte `?billing=anual|mensual`, manejo estructurado de errores `409`/`422`/`429` y *auto-login* 1-Click hacia `/` guardando sesión JWT y perfiles para operar de inmediato).
+- `backend/main.py`: Actualización de versión de API y `/api/health` a `0.6.0`.
+- `README.md`, `docs/MANUAL_PLATAFORMA.md` y `docs/SEGURIDAD_CUMPLIMIENTO.md`: Sincronización documental a `v0.6.0` (46/46 pruebas automatizadas).
+
 ## [v0.5.5] - 2026-12-01 - Blindaje Integral de Ciberseguridad (OWASP Top 10 / NIST SP 800-63B / ISO 27001)
 
 ### Added

@@ -68,7 +68,7 @@ def _resolver_org_por_subdominio(
             ):
                 return org
 
-    return organizaciones[0] if organizaciones else None
+    return None
 
 
 @router.get("/contexto-inicial")
@@ -561,10 +561,7 @@ def login_unificado_tenant(
     elif subdominio:
         org_subdominio = _resolver_org_por_subdominio(todas_orgs, subdominio, None)
     elif host:
-        host_clean = host.split(":")[0].strip().lower()
-        partes = host_clean.split(".")
-        if len(partes) >= 2 and partes[0] not in ("www", "localhost", "127", "app", "api"):
-            org_subdominio = _resolver_org_por_subdominio(todas_orgs, partes[0], host)
+        org_subdominio = _resolver_org_por_subdominio(todas_orgs, None, host)
 
     secreto_sha256 = SecurityManager.hash_legacy_sha256(secreto)
 

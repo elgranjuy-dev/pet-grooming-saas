@@ -150,6 +150,16 @@ class CheckOutRequest(ContextoOperativoMixin):
     asistencia_id: Optional[str] = None
     usuario_id: Optional[str] = None
     monto_corte_caja: Optional[float] = 0.0
+    fondo_inicial: Optional[float] = 0.0
+    fecha_local: Optional[str] = None
+    intento_corte: Optional[int] = 1
+    nota_aclaracion: Optional[str] = None
+    validar_corte: Optional[bool] = False
+
+
+class CorteCajaConfigUpdate(ContextoOperativoMixin):
+    modo_corte_caja: str = "ciego_reconteo"
+    tolerancia_corte: float = 5.0
 
 
 class AgendaConfigUpdate(ContextoOperativoMixin):
@@ -217,6 +227,20 @@ class SucursalCreate(ContextoOperativoMixin):
     nombre: str = Field(..., min_length=2)
     direccion: Optional[str] = ""
     telefono: Optional[str] = ""
+
+
+class NotaOperativaCreate(BaseModel):
+    visibilidad: str = Field(default="personal")
+    titulo: Optional[str] = ""
+    contenido: str = Field(..., min_length=1, max_length=4000)
+    perfiles_visibles: List[str] = Field(default_factory=list)
+    fecha_nota: Optional[str] = None
+
+
+class NotaOperativaUpdate(BaseModel):
+    titulo: Optional[str] = None
+    contenido: str = Field(..., min_length=1, max_length=4000)
+
 
 
 

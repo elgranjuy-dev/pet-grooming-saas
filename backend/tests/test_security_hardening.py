@@ -96,6 +96,16 @@ def test_owasp_a01_y_lfpdppp_contexto_inicial_no_filtra_directorio_ni_correos() 
         assert "hola@bluepaws.mx" not in resp.text
         assert "secreto@competidor.mx" not in resp.text
         assert "Estética Secreta Norte" not in resp.text
+
+        # Sin subdominio (ej. 127.0.0.1:8001, app.furgo.mx o furgo.mx) debe mostrarse login genérico sin ningún tenant
+        for host_generico in ("127.0.0.1:8001", "localhost:8000", "app.furgo.mx", "furgo.mx"):
+            r_gen = client.get("/api/contexto-inicial", headers={"Host": host_generico})
+            assert r_gen.status_code == 200
+            body_gen = r_gen.json()
+            assert body_gen["tenant_detectado"] is None
+            assert body_gen["organizaciones"] == []
+            assert "Blue Paws Roma" not in r_gen.text
+            assert "Estética Secreta Norte" not in r_gen.text
     finally:
         app.dependency_overrides.clear()
 
